@@ -94,3 +94,21 @@ describe("mobile app navigation helpers", () => {
     expect(shouldApplyNativeLaunchRoute("/app/ministries", "/app/ministries", "/app/ministries")).toBe(false);
   });
 });
+
+describe("public church links", () => {
+  it.each([
+    ["tchurchapp://signup", "/signup"],
+    ["https://www.tchurchapp.com/sign-up/", "/signup"],
+    ["tchurchapp://sign-in", "/login"],
+    ["tchurchapp://create-church", "/create-church"],
+    ["tchurchapp://signup?intent=create", "/create-church"],
+    ["tchurchapp://onboarding?intent=create", "/create-church"],
+    ["tchurchapp://onboarding?intent=join", "/onboarding?intent=join"],
+    ["tchurchapp://onboarding", "/onboarding"],
+    ["https://www.tchurchapp.com/sign-up?redirect_url=%2Fonboarding%3Fintent%3Dcreate&lang=es", "/create-church"],
+    ["tchurchapp://sign-up?redirect_url=https://example.invalid", "/signup"],
+    ["tchurchapp://signup?intent=create&code=AB12", "/join-church?intent=create&code=AB12"],
+  ])("normalizes %s without an unregistered /app prefix", (url, route) => {
+    expect(routeFromAppUrl(url)).toBe(route);
+  });
+});

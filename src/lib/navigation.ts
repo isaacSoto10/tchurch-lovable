@@ -57,6 +57,18 @@ export function normalizeAppRoute(value: unknown): string | null {
   if ((withoutHash === "/" || withoutHash.startsWith("/?")) && withoutHash.includes("code=")) {
     return `/join-church${withoutHash.slice(1)}`;
   }
+  const access = new URL(withoutHash, "https://www.tchurchapp.com");
+  const path = access.pathname.replace(/\/+$/, "");
+  if (path === "/sign-in") return "/login";
+  if (path === "/create-church") return path;
+  if (path === "/signup" || path === "/sign-up" || (path === "/onboarding" && access.searchParams.get("intent") === "create")) {
+    const params = access.searchParams;
+    if (["invite", "token", "code", "joinCode"].some(key => params.get(key)?.trim())) {
+      return "/join-church" + access.search;
+    }
+    return params.get("intent") === "create" || params.get("redirect_url") === "/onboarding?intent=create"
+      ? "/create-church" : "/signup";
+  }
   const registrationRoute = eventRegistrationRouteFromPath(withoutHash);
   if (registrationRoute) return registrationRoute;
   if (withoutHash.startsWith("/login") || withoutHash.startsWith("/join-") || withoutHash.startsWith("/onboarding")) {
@@ -70,7 +82,7 @@ function normalizeMaybeRelativeRoute(value: string) {
   const trimmed = value.trim();
   if (!trimmed) return null;
   if (trimmed.startsWith("/") || trimmed.startsWith("#/")) return normalizeAppRoute(trimmed);
-  if (/^(app|events?|login|join|join-church|onboarding|create-church)(\/|\?|$)/.test(trimmed)) {
+  if (/^(app|events?|login|join|join-church|onboarding|create-church|signup|sign-up|sign-in)(\/|\?|$)/.test(trimmed)) {
     return normalizeAppRoute(`/${trimmed}`);
   }
   return null;

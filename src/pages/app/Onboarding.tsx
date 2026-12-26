@@ -8,6 +8,7 @@ import { Loader2, Users, Plus, ArrowLeft } from "lucide-react";
 import { TchurchLogo } from "@/components/TchurchLogo";
 import { apiFetch, setChurchId } from "@/lib/api";
 import { useAppAuth } from "@/hooks/useAppAuth";
+import { hasAccessHistory } from "@/lib/churchAccess";
 import { isNativeMobileAuth } from "@/lib/mobileAuth";
 
 type JoinChurchResponse = {
@@ -31,7 +32,7 @@ export default function Onboarding() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const firstName = user?.firstName || "there";
+  const firstName = user?.firstName;
 
   async function handleJoin(e: React.FormEvent) {
     e.preventDefault();
@@ -70,9 +71,9 @@ export default function Onboarding() {
   return (
     <div className="min-h-screen bg-zinc-50 flex flex-col">
       {/* Header */}
-      <div className="bg-white border-b border-zinc-200 px-4 py-4">
+      <div className="bg-white border-b border-zinc-200 px-4 pb-4 pt-[calc(env(safe-area-inset-top)+1rem)]">
         <div className="max-w-sm mx-auto flex items-center gap-3">
-          <button onClick={() => navigate(-1)} className="p-2 -ml-2 rounded-lg hover:bg-zinc-100">
+          <button aria-label="Volver" onClick={() => hasAccessHistory() ? navigate(-1) : navigate("/app", { replace: true })} className="flex h-[44px] w-[44px] items-center justify-center rounded-lg hover:bg-zinc-100">
             <ArrowLeft className="w-5 h-5 text-zinc-600" />
           </button>
           <TchurchLogo size="xs" wordPurple />
@@ -85,10 +86,10 @@ export default function Onboarding() {
           {/* Welcome */}
           <div className="text-center space-y-2">
             <TchurchLogo variant="mark" size="hero" className="mx-auto mb-4" />
-            <h1 className="text-2xl font-bold text-zinc-900">Welcome, {firstName}!</h1>
+            <h1 className="text-2xl font-bold text-zinc-900">{isNativeMobileAuth ? (firstName ? `¡Hola, ${firstName}!` : "Te damos la bienvenida") : `Welcome, ${firstName || "there"}!`}</h1>
             <p className="text-sm text-zinc-500">
               {isNativeMobileAuth
-                ? "Get started by joining the church that invited you."
+                ? "Únete a la iglesia que te invitó o registra una nueva en la web."
                 : "Get started by joining an existing church or creating a new one."}
             </p>
           </div>
@@ -124,22 +125,22 @@ export default function Onboarding() {
           {mode === "join" && (
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-lg">Join a Church</CardTitle>
+                <CardTitle className="text-lg">{isNativeMobileAuth ? "Unirme a una iglesia" : "Join a Church"}</CardTitle>
                   <CardDescription>
                     {isNativeMobileAuth
-                      ? "Enter the 8-character code from your church. New churches can only be created on the web."
+                      ? "Ingresa el código de ocho caracteres de tu iglesia."
                       : "Enter the 8-character code shared by your church"}
                   </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <form onSubmit={handleJoin} className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="join-code">Church Code</Label>
+                    <Label htmlFor="join-code">{isNativeMobileAuth ? "Código de iglesia" : "Church Code"}</Label>
                     <Input
                       id="join-code"
                       value={joinCode}
                       onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8))}
-                      placeholder="e.g. VB4AZPDL"
+                      placeholder="VB4AZPDL"
                       className="text-center text-lg font-mono tracking-widest uppercase placeholder:normal-case placeholder:text-zinc-300"
                       maxLength={8}
                       autoFocus
@@ -158,7 +159,7 @@ export default function Onboarding() {
                       </Button>
                     )}
                     <Button type="submit" disabled={loading || joinCode.length !== 8} className="flex-1">
-                      {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Join Church"}
+                      {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : isNativeMobileAuth ? "Unirme" : "Join Church"}
                     </Button>
                   </div>
                 </form>
@@ -166,6 +167,9 @@ export default function Onboarding() {
             </Card>
           )}
 
+          {isNativeMobileAuth && <Button asChild variant="outline" className="min-h-[44px] w-full">
+            <Link to="/create-church">Crear mi iglesia en la web</Link>
+          </Button>}
           <Button asChild variant="ghost" className="min-h-11 w-full">
             <Link to="/app/settings">Ajustes de mi cuenta</Link>
           </Button>

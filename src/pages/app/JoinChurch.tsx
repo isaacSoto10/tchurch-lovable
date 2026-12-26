@@ -1,3 +1,4 @@
+import { accessEmailMessage, hasAccessHistory, isValidAccessEmail } from "@/lib/churchAccess";
 import { ChurchInvitationHandoff } from "@/components/ChurchInvitationHandoff";
 import { getChurchInvitationToken } from "@/lib/churchInvitationHandoff";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -19,7 +20,7 @@ import {
 } from "@/lib/mobileAuth";
 
 type JoinStep = "details" | "verify";
-type PreviewState = "idle" | "checking" | "valid" | "invalid";
+type PreviewState = "idle" | "checking" | "valid" | "invalid" | "unavailable";
 
 type JoinCodePreview = {
   valid: boolean;
@@ -67,7 +68,7 @@ export default function JoinChurch() {
   const [searchParams] = useSearchParams();
   const inviteToken = getChurchInvitationToken(searchParams);
   if (inviteToken) return <ChurchInvitationHandoff key={inviteToken} token={inviteToken} />;
-  return <JoinChurchWithCode />;
+  return <JoinChurchWithCode key={searchParams.toString()} />;
 }
 
 function JoinChurchWithCode() {
@@ -81,6 +82,9 @@ function JoinChurchWithCode() {
   const [step, setStep] = useState<JoinStep>("details");
   const [joinCode, setJoinCode] = useState(urlCode);
   const [email, setEmail] = useState("");
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const showEmailError = emailTouched && !isValidAccessEmail(email);
   const [verificationCode, setVerificationCode] = useState("");
   const [church, setChurch] = useState<MobileJoinChurch | null>(null);
   const [previewState, setPreviewState] = useState<PreviewState>(urlCode.length === 8 ? "checking" : "idle");
@@ -89,11 +93,13 @@ function JoinChurchWithCode() {
   const [successMessage, setSuccessMessage] = useState("");
   const processedSignedInCodeRef = useRef("");
 
-  useEffect(() => {
-    if (urlCode) {
-      setJoinCode(urlCode);
-    }
-  }, [urlCode]);
+  function editJoinCode(value: string) {
+    if (value === joinCode) return;
+    setJoinCode(value);
+    setChurch(null);
+    setPreviewState(value.length === 8 ? "checking" : "idle");
+    setError("");
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -106,7 +112,7 @@ function JoinChurchWithCode() {
     }
 
     setPreviewState("checking");
-    apiFetch<JoinCodePreview>(`/churches/join-code?code=${encodeURIComponent(cleanCode)}`)
+    apiFetch<JoinCodePreview>(`/churches/join-code?code=${encodeURIComponent(cleanCode)}`, { cache: "no-store" })
       .then((data) => {
         if (cancelled) return;
         if (data.valid && data.church) {
@@ -117,19 +123,18 @@ function JoinChurchWithCode() {
         }
         setChurch(null);
         setPreviewState("invalid");
-        setError(data.error || "No encontramos una iglesia con ese código.");
+
       })
       .catch((err) => {
         if (cancelled) return;
         setChurch(null);
-        setPreviewState("invalid");
-        setError(getFriendlyError(err, "No pudimos validar el código. Intenta de nuevo."));
+        setPreviewState(err?.status === 404 || err?.status === 400 ? "invalid" : "unavailable");
       });
 
     return () => {
       cancelled = true;
     };
-  }, [joinCode]);
+  }, [joinCode, retry]);
 
   const finishJoin = useCallback(async (nextChurch?: MobileJoinChurch | null) => {
     if (nextChurch?.id) {
@@ -174,25 +179,21 @@ function JoinChurchWithCode() {
   }, [church, finishJoin, joinCode]);
 
   useEffect(() => {
-    if (!isLoaded || !isSignedIn || urlCode.length !== 8 || previewState !== "valid") return;
+    if (!isLoaded || !isSignedIn || urlCode !== joinCode || urlCode.length !== 8 || previewState !== "valid") return;
     if (processedSignedInCodeRef.current === urlCode) return;
 
     processedSignedInCodeRef.current = urlCode;
     void joinSignedIn(urlCode);
-  }, [isLoaded, isSignedIn, joinSignedIn, previewState, urlCode]);
+  }, [isLoaded, isSignedIn, joinCode, joinSignedIn, previewState, urlCode]);
 
   async function handleMobileJoinStart(e: React.FormEvent) {
     e.preventDefault();
     const cleanCode = normalizeJoinCode(joinCode);
     const cleanEmail = email.trim().toLowerCase();
 
-    if (cleanCode.length !== 8) {
-      setError("Ingresa el código de 8 caracteres de tu iglesia.");
-      return;
-    }
-
-    if (!cleanEmail) {
-      setError("Ingresa tu correo electrónico.");
+    if (loading || cleanCode.length !== 8 || previewState !== "valid") return;
+    if (!isValidAccessEmail(cleanEmail)) {
+      setEmailTouched(true);
       return;
     }
 
@@ -230,7 +231,7 @@ function JoinChurchWithCode() {
   }
 
   const codeIsComplete = joinCode.length === 8;
-  const canSubmitMobileStart = codeIsComplete && Boolean(email.trim()) && !loading;
+  const canSubmitMobileStart = codeIsComplete && previewState === "valid" && isValidAccessEmail(email) && !loading;
   const showChurchSummary = church && previewState === "valid";
 
   if (!isLoaded) {
@@ -242,11 +243,16 @@ function JoinChurchWithCode() {
   }
 
   return (
-    <div className="relative flex min-h-svh flex-col bg-gradient-to-br from-indigo-50 via-white to-violet-50 px-4 py-6">
+    <div className="relative flex min-h-svh flex-col bg-gradient-to-br from-indigo-50 via-white to-violet-50 pt-4"
+      style={{
+        paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 1rem)",
+        paddingLeft: "calc(env(safe-area-inset-left, 0px) + 1rem)",
+        paddingRight: "calc(env(safe-area-inset-right, 0px) + 1rem)",
+      }}>
       <div className="mx-auto flex w-full max-w-md items-center justify-between pt-[env(safe-area-inset-top)]">
         <button
-          onClick={() => navigate(-1)}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white/90 text-slate-700 shadow-sm"
+          onClick={() => hasAccessHistory() ? navigate(-1) : navigate(isSignedIn ? "/app" : "/", { replace: true })}
+          className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-full border border-slate-200 bg-white/90 text-slate-700 shadow-sm"
           aria-label="Volver"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -260,7 +266,7 @@ function JoinChurchWithCode() {
           <TchurchLogo variant="mark" size="hero" className="mx-auto mb-4" />
           <h1 className="text-3xl font-bold tracking-tight text-slate-950">Únete a tu iglesia</h1>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            Usa el código o enlace que te compartieron. Crear iglesias se hace desde la web.
+            Usa el código o enlace que te compartieron.
           </p>
         </div>
 
@@ -291,21 +297,19 @@ function JoinChurchWithCode() {
                 className="space-y-4"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void joinSignedIn();
+                  if (!loading && previewState === "valid") void joinSignedIn();
                 }}
               >
                 <JoinCodeField
                   joinCode={joinCode}
                   loading={loading}
                   previewState={previewState}
-                  setJoinCode={(value) => {
-                    setJoinCode(value);
-                    setError("");
-                  }}
+                  setJoinCode={editJoinCode}
+                  retry={() => setRetry(attempt => attempt + 1)}
                 />
                 {showChurchSummary ? <ChurchSummary church={church} /> : null}
                 <ErrorMessage message={error} />
-                <Button className="h-12 w-full" disabled={loading || joinCode.length !== 8 || previewState === "invalid"} type="submit">
+                <Button className="h-12 w-full" disabled={loading || joinCode.length !== 8 || previewState !== "valid"} type="submit">
                   {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Unirme a esta iglesia"}
                 </Button>
               </form>
@@ -317,10 +321,8 @@ function JoinChurchWithCode() {
                   joinCode={joinCode}
                   loading={loading}
                   previewState={previewState}
-                  setJoinCode={(value) => {
-                    setJoinCode(value);
-                    setError("");
-                  }}
+                  setJoinCode={editJoinCode}
+                  retry={() => setRetry(attempt => attempt + 1)}
                 />
                 {showChurchSummary ? <ChurchSummary church={church} /> : null}
                 <div className="space-y-2">
@@ -333,13 +335,17 @@ function JoinChurchWithCode() {
                     autoCorrect="off"
                     inputMode="email"
                     value={email}
+                    onBlur={() => setEmailTouched(true)}
+                    aria-invalid={showEmailError}
+                    aria-describedby={showEmailError ? "email-help" : undefined}
                     onChange={(e) => {
                       setEmail(e.target.value);
                       setError("");
                     }}
-                    placeholder="name@example.com"
+                    placeholder="nombre@iglesia.org"
                     disabled={loading}
                   />
+                  {showEmailError && <p id="email-help" role="alert" className="text-sm text-red-700">{accessEmailMessage}</p>}
                 </div>
                 <ErrorMessage message={error} />
                 <Button className="h-12 w-full" disabled={!canSubmitMobileStart} type="submit">
@@ -413,6 +419,11 @@ function JoinChurchWithCode() {
             ) : null}
           </CardContent>
         </Card>
+        {isNativeMobileAuth && !successMessage && step === "details" && (
+          <Link className="mx-auto mt-3 inline-flex min-h-[44px] items-center font-semibold text-primary underline underline-offset-4" to="/create-church">
+            Crear mi iglesia en la web
+          </Link>
+        )}
         {isSignedIn && (
           <Button asChild variant="ghost" className="mx-auto mt-4 min-h-11">
             <Link to="/app/settings">Ajustes de mi cuenta</Link>
@@ -428,11 +439,13 @@ function JoinCodeField({
   loading,
   previewState,
   setJoinCode,
+  retry,
 }: {
   joinCode: string;
   loading: boolean;
   previewState: PreviewState;
   setJoinCode: (value: string) => void;
+  retry: () => void;
 }) {
   return (
     <div className="space-y-2">
@@ -442,6 +455,8 @@ function JoinCodeField({
       <div className="relative">
         <Input
           id="join-code"
+          aria-invalid={previewState === "invalid"}
+          aria-describedby="code-state"
           value={joinCode}
           onChange={(e) => setJoinCode(normalizeJoinCode(e.target.value))}
           placeholder="ABC12345"
@@ -455,7 +470,18 @@ function JoinCodeField({
           <Loader2 className="absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-400" />
         ) : null}
       </div>
-      <p className="text-center text-xs text-slate-400">{joinCode.length}/8 caracteres</p>
+      <div id="code-state" className="text-center text-sm text-slate-600">
+        {previewState === "unavailable" ? (
+          <>
+            <p role="alert" className="text-red-700">No pudimos comprobar el código. Revisa tu conexión.</p>
+            <Button type="button" variant="outline" className="mt-2 min-h-[44px]" onClick={retry}>Reintentar</Button>
+          </>
+        ) : previewState === "invalid" ? (
+          <p role="alert" className="text-red-700">No encontramos una iglesia con ese código. Revisa los ocho caracteres.</p>
+        ) : (
+          <p role="status">{previewState === "checking" ? "Comprobando código…" : joinCode.length + "/8 caracteres"}</p>
+        )}
+      </div>
     </div>
   );
 }

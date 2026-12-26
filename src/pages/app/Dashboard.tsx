@@ -489,11 +489,9 @@ export default function Dashboard() {
               <Button className="flex-1" onClick={() => navigate("/join-church")}>
                 Unirme a una iglesia
               </Button>
-              {!isNativeMobileAuth && (
-                <Button className="flex-1" variant="outline" onClick={() => navigate("/create-church")}>
-                  Crear iglesia
-                </Button>
-              )}
+              <Button className="min-h-[44px] flex-1" variant="outline" onClick={() => navigate("/create-church")}>
+                {isNativeMobileAuth ? "Crear mi iglesia en la web" : "Crear iglesia"}
+              </Button>
             </div>
             <Button variant="ghost" className="min-h-11" onClick={() => navigate("/app/settings")}>Ajustes de mi cuenta</Button>
           </CardContent>

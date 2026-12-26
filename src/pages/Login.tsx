@@ -5,6 +5,7 @@ import { TchurchLogo } from "@/components/TchurchLogo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { accessEmailMessage, isValidAccessEmail } from "@/lib/churchAccess";
 import { useAppAuth } from "@/hooks/useAppAuth";
 import { ensureHeadlessClerkLoaded } from "@/lib/clerkClient";
 import { getClerkErrorMessage } from "@/lib/clerkErrors";
@@ -47,6 +48,9 @@ function LoginInner() {
   const deletionReceipt = location.state as { accountDeletion?: AccountDeletionResult; localCleanupFailed?: boolean } | null;
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
+  const [emailTouched, setEmailTouched] = useState(false);
+  const validEmail = isValidAccessEmail(email);
+  const showEmailError = emailTouched && !validEmail;
   const [emailAddressId, setEmailAddressId] = useState("");
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
@@ -63,7 +67,10 @@ function LoginInner() {
 
   async function handleEmailSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!email.trim()) return;
+    if (loading || !validEmail) {
+      setEmailTouched(true);
+      return;
+    }
 
     setLoading(true);
     setError("");
@@ -214,15 +221,21 @@ function LoginInner() {
   }
 
   return (
-    <div className="relative flex min-h-svh items-center justify-center bg-gradient-to-br from-indigo-50 via-white to-violet-50 p-4">
+    <div className="flex min-h-svh flex-col items-center bg-gradient-to-br from-indigo-50 via-white to-violet-50"
+      style={{
+        paddingTop: "calc(env(safe-area-inset-top, 0px) + 1rem)",
+        paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 1rem)",
+        paddingLeft: "calc(env(safe-area-inset-left, 0px) + 1rem)",
+        paddingRight: "calc(env(safe-area-inset-right, 0px) + 1rem)",
+      }}>
       <Link
-        className="absolute left-4 top-[calc(env(safe-area-inset-top)+1rem)] inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/90 px-4 py-2 text-sm font-medium text-slate-700 shadow-sm shadow-indigo-100/60 backdrop-blur transition-colors hover:bg-white"
+        className="mb-3 inline-flex min-h-[44px] self-start items-center gap-2 rounded-full border border-slate-200 bg-white/90 px-4 py-2 text-sm font-medium text-slate-700 shadow-sm shadow-indigo-100/60 backdrop-blur transition-colors hover:bg-white"
         to="/"
       >
         <ArrowLeft className="h-4 w-4" />
         Inicio
       </Link>
-      <Card className="w-full max-w-md border-slate-200 shadow-xl shadow-indigo-100/50">
+      <Card className="my-auto w-full max-w-md border-slate-200 shadow-xl shadow-indigo-100/50">
         <CardHeader className="space-y-3 text-center">
           {deletionReceipt?.accountDeletion && (
             <div role="status" className="space-y-1 rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-left text-sm text-indigo-950">
@@ -262,17 +275,21 @@ function LoginInner() {
                   autoCorrect="off"
                   inputMode="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => { setEmail(e.target.value); setError(""); }}
+                  onBlur={() => setEmailTouched(true)}
+                  aria-invalid={showEmailError}
+                  aria-describedby={showEmailError ? "email-help" : undefined}
                   placeholder="name@example.com"
                   disabled={loading}
                 />
+                {showEmailError && <p id="email-help" role="alert" className="text-sm text-red-700">{accessEmailMessage}</p>}
               </div>
               {error ? (
                 <p className="text-sm text-red-600" role="alert">
                   {error}
                 </p>
               ) : null}
-              <Button className="h-11 w-full" disabled={loading || !email.trim()} type="submit">
+              <Button className="min-h-[44px] w-full" disabled={loading || !validEmail} type="submit">
                 {loading ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -341,12 +358,10 @@ function LoginInner() {
           )}
 
           {isNativeMobileAuth ? (
-            <p className="text-center text-sm text-muted-foreground">
-              ¿No tienes acceso?{" "}
-              <Link className="font-medium text-primary underline-offset-4 hover:underline" to="/join-church">
-                Únete a tu iglesia
-              </Link>
-            </p>
+            <div className="flex flex-wrap justify-center gap-x-5 text-sm font-medium text-primary">
+              <Link className="inline-flex min-h-[44px] items-center underline underline-offset-4" to="/join-church">Únete a tu iglesia</Link>
+              <Link className="inline-flex min-h-[44px] items-center underline underline-offset-4" to="/create-church">Crear mi iglesia en la web</Link>
+            </div>
           ) : (
             <p className="text-center text-sm text-muted-foreground">
               ¿No tienes cuenta?{" "}

@@ -22,6 +22,7 @@ interface ChurchContextType {
   selectedChurch: Church | null;
   selectChurch: (church: Church) => Promise<void>;
   switchChurch: (church: Church) => Promise<void>;
+  refreshCreatedChurch: (signal: AbortSignal) => Promise<"selected" | "unchanged" | "ambiguous" | "cancelled">;
   loading: boolean;
   error: string | null;
 }
@@ -163,34 +164,66 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
     };
   }, [isLoaded, isSignedIn, userId, getToken]);
 
-  const selectChurch = async (church: Church) => {
+  async function activateChurch(church: Church, verifiedList?: Church[], signal?: AbortSignal) {
     const normalizedChurch = normalizeChurch(church);
     const principalId = userId;
     const revision = ++selectionRevisionRef.current;
+    const current = () => !signal?.aborted && activePrincipalRef.current === principalId && selectionRevisionRef.current === revision;
     if (!principalId) {
       await studioLANPrivacyCoordinator.authorizationUnknown();
-      return;
+      return false;
     }
     try {
       await studioLANPrivacyCoordinator.authorize(principalId, normalizedChurch.id);
     } catch {
-      if (activePrincipalRef.current === principalId && selectionRevisionRef.current === revision) {
-        setError("No se pudo proteger el estado privado de Studio al cambiar de iglesia.");
-      }
-      return;
+      if (current()) setError("No se pudo proteger el estado privado de Studio al cambiar de iglesia.");
+      return false;
     }
-    if (activePrincipalRef.current !== principalId || selectionRevisionRef.current !== revision) return;
+    if (!current()) return false;
+    if (verifiedList) setChurches(verifiedList);
     setSelectedChurch(normalizedChurch);
     setChurchId(normalizedChurch.id);
     publishedPrincipalRef.current = principalId;
     setError(null);
     if (selectedChurch?.id !== normalizedChurch.id) {
-      recordChurchSelection(normalizedChurch, "manual");
+      recordChurchSelection(normalizedChurch, verifiedList ? "church_created" : "manual");
     }
+    return true;
+  }
+
+  async function selectChurch(church: Church) {
+    await activateChurch(church);
+  }
+
+  const refreshCreatedChurch: ChurchContextType["refreshCreatedChurch"] = async signal => {
+    const principalId = userId;
+    const revision = selectionRevisionRef.current;
+    const current = () => !signal.aborted && activePrincipalRef.current === principalId && selectionRevisionRef.current === revision;
+    if (!principalId || !isSignedIn || publishedPrincipalRef.current !== principalId || loading) {
+      throw new Error("No se pudo confirmar la lista anterior de iglesias.");
+    }
+    const token = await getToken();
+    if (!current()) return "cancelled";
+    if (!token) throw new Error("Sesión no disponible.");
+    const { churches: rows } = await fetchUserChurchSelection<Church>(token, { signal });
+    if (!current()) return "cancelled";
+    // /mine honors the existing x-church-id even when another church was just created.
+    const memberships = rows.map(normalizeChurch);
+    const previous = new Set(churches.map(church => church.id));
+    const added = memberships.filter(church => church.id && !previous.has(church.id));
+    if (!added.length) return "unchanged";
+    if (added.length !== 1 || added[0].role !== "ADMIN") {
+      if (!selectedChurch || memberships.some(church => church.id === selectedChurch.id)) setChurches(memberships);
+      return "ambiguous";
+    }
+    const activated = await activateChurch(added[0], memberships, signal);
+    if (activated) return "selected";
+    if (signal.aborted || activePrincipalRef.current !== principalId) return "cancelled";
+    throw new Error("No se pudo activar la iglesia.");
   };
 
   return (
-    <ChurchContext.Provider value={{ churches, selectedChurch, selectChurch, switchChurch: selectChurch, loading, error }}>
+    <ChurchContext.Provider value={{ churches, selectedChurch, selectChurch, switchChurch: selectChurch, refreshCreatedChurch, loading, error }}>
       {children}
     </ChurchContext.Provider>
   );

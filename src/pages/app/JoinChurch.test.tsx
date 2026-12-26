@@ -133,6 +133,7 @@ describe("JoinChurch secure invitation links", () => {
     fireEvent.click(screen.getByRole("link", { name: "Usar código de iglesia" }));
     fireEvent.change(screen.getByLabelText("Código de iglesia"), { target: { value: "abcd1234" } });
     fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "Member@example.test" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Crear acceso y unirme" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Crear acceso y unirme" }));
     await waitFor(() => expect(mocks.requestCode).toHaveBeenCalledWith("member@example.test", "ABCD1234"));
     expect(await screen.findByLabelText("Código de verificación")).toBeInTheDocument();
@@ -142,5 +143,33 @@ describe("JoinChurch secure invitation links", () => {
     showJoin("?invite=private-token");
     fireEvent.click(screen.getByRole("link", { name: "Volver" }));
     expect(screen.getByText("Inicio de sesión")).toBeInTheDocument();
+  });
+});
+
+describe("validación del ingreso por código", () => {
+  it("disables submission during failure and retries without changing the form", async () => {
+    mocks.apiFetch.mockRejectedValueOnce(new Error("Offline"));
+    showJoin("?code=QA251ZZZ");
+    const submit = screen.getByRole("button", { name: "Crear acceso y unirme" });
+    const email = screen.getByLabelText("Correo electrónico");
+    fireEvent.change(email, { target: { value: "incompleto" } });
+    fireEvent.blur(email);
+    expect(screen.getByText(/Escribe un correo válido/)).toBeInTheDocument();
+    fireEvent.change(email, { target: { value: "prueba@example.test" } });
+    expect(submit).toBeDisabled();
+    fireEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(email).toHaveValue("prueba@example.test");
+    expect(mocks.requestCode).not.toHaveBeenCalled();
+  });
+  it("never requests verification for a rejected church code", async () => {
+    mocks.apiFetch.mockRejectedValueOnce(Object.assign(new Error("not found"), { status: 404 }));
+    showJoin("?code=QA251ZZZ");
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "prueba@example.test" } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("No encontramos una iglesia");
+    const submit = screen.getByRole("button", { name: "Crear acceso y unirme" });
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest("form")!);
+    expect(mocks.requestCode).not.toHaveBeenCalled();
   });
 });

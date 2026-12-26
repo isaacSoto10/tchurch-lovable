@@ -154,7 +154,7 @@ function CloudApplication() {
               </Route>
               <Route path="/onboarding" element={<RequireAuth><Onboarding /></RequireAuth>} />
               <Route path="/join-church" element={<JoinChurch />} />
-              <Route path="/create-church" element={<RequireAuth><CreateChurchForm /></RequireAuth>} />
+              <Route path="/create-church" element={isNativePlatform ? <CreateChurchForm /> : <RequireAuth><CreateChurchForm /></RequireAuth>} />
               <Route path="/app/presets" element={<RequireAuth><Presets /></RequireAuth>} />
               <Route path="*" element={<NotFound />} />
             </Routes>
