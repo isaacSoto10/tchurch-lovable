@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, useEffect, type DragEvent, type PointerEvent, type SyntheticEvent } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,8 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Loader2, ArrowLeft, Plus, Trash2, GripVertical, Check, X, Clock, Users, Music, ChevronDown, ChevronUp, FileDown, Maximize2, PlayCircle, Pencil, Search, Link2 } from "lucide-react";
+import { Copy, Loader2, ArrowLeft, Plus, Trash2, GripVertical, Check, X, Clock, Users, Music, ChevronDown, ChevronUp, FileDown, Maximize2, PlayCircle, Pencil, Search, Link2 } from "lucide-react";
+import { formatServiceProgram } from "@/lib/servicePlanning";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useChurch } from "@/providers/ChurchProvider";
 import { useToast } from "@/components/ui/use-toast";
@@ -269,6 +270,9 @@ function ServiceDetailSkeleton() {
 export default function ServiceDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const fromAgenda = useLocation().state?.fromAgenda === true;
+  const goBack = () => fromAgenda ? navigate(-1) : navigate("/app/services");
+  const [manualCopy, setManualCopy] = useState(false);
   const { selectedChurch } = useChurch();
   const selectedChurchId = selectedChurch?.id ?? null;
   const { toast } = useToast();
@@ -1339,9 +1343,19 @@ export default function ServiceDetail() {
     return (
       <div className="p-4 text-center">
         <p className="text-muted-foreground">Servicio no encontrado</p>
-        <Button variant="ghost" onClick={() => navigate("/app/services")} className="mt-2">Volver</Button>
+        <Button variant="ghost" onClick={goBack} className="mt-2">Volver</Button>
       </div>
     );
+  }
+
+  const program = formatServiceProgram(service, formatServiceDate(service.date));
+  async function copyProgram() {
+    try {
+      await navigator.clipboard.writeText(program);
+      toast({ title: "Programa copiado" });
+    } catch {
+      setManualCopy(true);
+    }
   }
 
   const canPresentService = canUseServicePresentation(service, selectedChurch?.role, currentUserId, currentUserEmail);
@@ -1357,9 +1371,9 @@ export default function ServiceDetail() {
           <div className="flex items-start gap-3">
             <button
               type="button"
-              onClick={() => navigate("/app/services")}
+              onClick={goBack}
               className="-ml-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white shadow-sm transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transition-none motion-reduce:active:scale-100"
-              aria-label="Volver a servicios"
+              aria-label={fromAgenda ? "Volver a la agenda" : "Volver a servicios"}
             >
               <ArrowLeft className="w-5 h-5 text-zinc-600" />
             </button>
@@ -1379,23 +1393,35 @@ export default function ServiceDetail() {
               </Button>
             )}
           </div>
-          <div className="mt-3 flex items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             {canPresentService && (
               <Button
                 variant="default"
                 size="sm"
-                className="min-h-11 flex-1 rounded-2xl px-3"
+                className="min-h-[44px] flex-1 rounded-2xl px-3"
                 onClick={() => navigate(`/app/services/${service.id}/presentation`)}
               >
                 <PlayCircle className="w-4 h-4" />
                 Presentar
               </Button>
             )}
-            <Button variant="outline" size="sm" className="min-h-11 flex-1 rounded-2xl px-3" onClick={handleGenerateServicePdf}>
+            <Button variant="outline" size="sm" className="min-h-[44px] flex-1 rounded-2xl px-3" onClick={handleGenerateServicePdf}>
               <FileDown className="w-4 h-4" />
               PDF
             </Button>
+            {program && <Button variant="outline" size="sm" className="min-h-[44px] flex-1 rounded-2xl px-3" onClick={copyProgram}>
+              <Copy className="h-4 w-4" /> Copiar programa
+            </Button>}
           </div>
+          <Dialog open={manualCopy} onOpenChange={setManualCopy}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Copia el programa manualmente</DialogTitle>
+              </DialogHeader>
+              <p role="alert" className="text-sm">No pudimos acceder al portapapeles. Selecciona el texto y elige Copiar.</p>
+              <Textarea aria-label="Programa del servicio" value={program} readOnly onFocus={e => e.currentTarget.select()} rows={8} />
+            </DialogContent>
+          </Dialog>
         </div>
 
         <div className="px-4 pb-3">

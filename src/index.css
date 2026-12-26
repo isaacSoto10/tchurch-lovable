@@ -167,6 +167,19 @@
   -webkit-font-smoothing: antialiased;
 }
 
+@media (orientation: landscape) {
+  [data-device-class="phone"] .tchurch-chat-label {
+    display: none;
+  }
+}
+
+.is-native-app .tchurch-toasts {
+  top: env(safe-area-inset-top, 0px);
+  right: env(safe-area-inset-right, 0px);
+  bottom: auto;
+  max-width: min(420px, calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+}
+
 .is-native-app body {
   overscroll-behavior-y: none;
 }

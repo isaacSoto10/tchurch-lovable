@@ -43,7 +43,8 @@ import {
   normalizeYouTubeUrlInput,
   updateSongYoutubeUrlInServiceItems,
 } from "@/lib/songYoutube";
-import { getAssignmentPositionOptions } from "@/lib/serviceAssignments";
+import { matchesPreparation, matchesServiceSearch, type PreparationFilter } from "@/lib/servicePlanning";
+import { getAssignmentPositionOptions, getAssignmentResponseStatus } from "@/lib/serviceAssignments";
 import { isLiveDestinationSelectable, isMediaEndpointUnavailableError, type LiveDestination } from "@/lib/media";
 import {
   Dialog,
@@ -108,6 +109,8 @@ interface ServiceAssignment {
 }
 
 interface MyAssignment {
+  position?: string;
+  confirmed?: boolean;
   id: string;
   serviceId: string;
   responseStatus?: "pending" | "accepted" | "declined" | null;
@@ -220,7 +223,7 @@ const TEMPLATE_ITEMS = [
 
 const MAX_SERVICE_WEEKS = 52;
 const SERVICES_SNAPSHOT_TTL_MS = 2 * 60 * 1000;
-const SERVICES_SNAPSHOT_PREFIX = "tchurch_ios_services_snapshot_v1";
+const SERVICES_SNAPSHOT_PREFIX = "tchurch_ios_services_snapshot_v2";
 
 function ServiceListSkeleton() {
   return (
@@ -285,9 +288,14 @@ function serviceSummary(service: ServiceListPayload): Service {
 }
 
 function sortServicesLikeApi(services: Service[]) {
-  return [...services].sort(
-    (a, b) => (parseServiceDate(b.date)?.getTime() || 0) - (parseServiceDate(a.date)?.getTime() || 0),
-  );
+  // Keep local edits in the same planning order as the server's initial list.
+  const today = new Date().setHours(0, 0, 0, 0);
+  return [...services].sort((a, b) => {
+    const left = parseServiceDate(a.date)?.getTime() ?? 0;
+    const right = parseServiceDate(b.date)?.getTime() ?? 0;
+    if ((left >= today) !== (right >= today)) return left >= today ? -1 : 1;
+    return (left >= today ? left - right : right - left) || a.id.localeCompare(b.id);
+  });
 }
 
 function mergeServices(current: Service[], incoming: Service[]) {
@@ -359,6 +367,7 @@ export default function Services() {
   const [myAssignments, setMyAssignments] = useState<MyAssignment[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [preparation, setPreparation] = useState<PreparationFilter>("all");
   const [filterType, setFilterType] = useState<string>("all");
 
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -436,10 +445,9 @@ export default function Services() {
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
   const [selectedPosition, setSelectedPosition] = useState("");
   const [addingCustomPosition, setAddingCustomPosition] = useState(false);
-  const selectedServiceAssignments = selectedServiceId ? serviceAssignments[selectedServiceId] || [] : [];
   const assignmentPositionOptions = useMemo(
-    () => getAssignmentPositionOptions(selectedServiceAssignments),
-    [selectedServiceAssignments],
+    () => getAssignmentPositionOptions(selectedServiceId ? serviceAssignments[selectedServiceId] || [] : []),
+    [selectedServiceId, serviceAssignments],
   );
   const selectedServiceSongIds = useMemo(
     () => selectedServiceId ? getExistingServiceSongIds(serviceItems[selectedServiceId]) : new Set<string>(),
@@ -458,12 +466,8 @@ export default function Services() {
       if (Array.isArray(service.assignments)) nextAssignments[service.id] = service.assignments;
     });
 
-    if (Object.keys(nextItems).length > 0) {
-      setServiceItems((prev) => ({ ...prev, ...nextItems }));
-    }
-    if (Object.keys(nextAssignments).length > 0) {
-      setServiceAssignments((prev) => ({ ...prev, ...nextAssignments }));
-    }
+    setServiceItems(nextItems);
+    setServiceAssignments(nextAssignments);
   }, []);
 
   const loadServices = useCallback((options?: { silent?: boolean; preferSnapshot?: boolean }) => {
@@ -480,7 +484,7 @@ export default function Services() {
     }
 
     Promise.all([
-      fetchApi("/services", { cache: "no-store" }),
+      fetchApi("/services?order=planning", { cache: "no-store" }),
       fetchApi<MyAssignment[]>("/service-assignments/mine", { cache: "no-store" }).catch(() => []),
     ])
       .then(([data, assignments]) => {
@@ -520,23 +524,22 @@ export default function Services() {
   }, [loadServices]);
 
   const loadServiceDetails = useCallback(async (serviceId: string) => {
-    if (serviceItems[serviceId] || itemsLoading[serviceId]) return;
+    if ((serviceItems[serviceId] && serviceAssignments[serviceId]) || itemsLoading[serviceId]) return;
 
     setItemsLoading((prev) => ({ ...prev, [serviceId]: true }));
     try {
       const serviceRes = await fetchApi(`/services/${serviceId}`, { cache: "no-store" });
       if (serviceRes && typeof serviceRes === 'object') {
-        const items = (serviceRes as Record<string, unknown>).items || [];
-        const assignments = (serviceRes as Record<string, unknown>).assignments || [];
-        setServiceItems((prev) => ({ ...prev, [serviceId]: Array.isArray(items) ? items as ServiceItem[] : [] }));
-        setServiceAssignments((prev) => ({ ...prev, [serviceId]: Array.isArray(assignments) ? assignments as ServiceAssignment[] : [] }));
+        const { items, assignments } = serviceRes as ServiceListPayload;
+        if (Array.isArray(items)) setServiceItems((prev) => ({ ...prev, [serviceId]: items }));
+        if (Array.isArray(assignments)) setServiceAssignments((prev) => ({ ...prev, [serviceId]: assignments }));
       }
     } catch (e) {
       console.error("No se pudieron cargar los detalles del servicio:", e);
     } finally {
       setItemsLoading((prev) => ({ ...prev, [serviceId]: false }));
     }
-  }, [fetchApi, serviceItems, itemsLoading]);
+  }, [fetchApi, serviceItems, serviceAssignments, itemsLoading]);
 
   const toggleExpand = async (serviceId: string) => {
     if (expandedService === serviceId) {
@@ -816,19 +819,23 @@ export default function Services() {
     };
   }, [fetchApi, isPlanner, selectedChurchId]);
 
-  const visibleServiceIds = new Set(
-    myAssignments
-      .filter((assignment) => assignment.responseStatus !== "declined")
-      .map((assignment) => assignment.serviceId || assignment.service?.id)
-      .filter(Boolean)
-  );
+  const rolesByService = useMemo(() => {
+    const grouped = new Map<string, MyAssignment[]>();
+    for (const assignment of myAssignments) {
+      const id = assignment.serviceId || assignment.service?.id;
+      if (!id) continue;
+      if (!grouped.has(id)) grouped.set(id, []);
+      grouped.get(id)!.push(assignment);
+    }
+    return grouped;
+  }, [myAssignments]);
 
-  const filteredServices = services.filter((s) => {
-    if (!isPlanner && visibleServiceIds.size > 0 && !visibleServiceIds.has(s.id)) return false;
-    if (!isPlanner && visibleServiceIds.size === 0) return false;
-    const matchesSearch = s.title.toLowerCase().includes(search.toLowerCase());
-    const matchesType = filterType === "all" || s.type === filterType;
-    return matchesSearch && matchesType;
+  const visibleServices = services.filter(s => isPlanner ||
+    rolesByService.get(s.id)?.some(role => getAssignmentResponseStatus(role) !== "declined"));
+  const filteredServices = visibleServices.filter(s => {
+    if (filterType !== "all" && s.type !== filterType) return false;
+    const plan = { ...s, items: serviceItems[s.id], assignments: serviceAssignments[s.id] };
+    return matchesPreparation(plan, preparation) && matchesServiceSearch(plan, search);
   });
 
   const openNewDialog = () => {
@@ -1317,9 +1324,12 @@ export default function Services() {
       setServiceAssignments((prev) => ({
         ...prev,
         [serviceId]: (prev[serviceId] || []).map((a) =>
-          a.id === assignment.id ? { ...a, confirmed: !a.confirmed } : a
+          a.id === assignment.id ? { ...a, confirmed: !a.confirmed, responseStatus: a.confirmed ? "pending" : "accepted" } : a
         ),
       }));
+      setMyAssignments(prev => prev.map(a => a.id === assignment.id
+        ? { ...a, confirmed: !assignment.confirmed, responseStatus: assignment.confirmed ? "pending" : "accepted" }
+        : a));
     } catch (e) {
       toast({ title: e instanceof Error ? e.message : "No se pudo actualizar la asignación", variant: "destructive" });
     }
@@ -1332,6 +1342,7 @@ export default function Services() {
         ...prev,
         [serviceId]: (prev[serviceId] || []).filter((a) => a.id !== assignmentId),
       }));
+      setMyAssignments(prev => prev.filter(a => a.id !== assignmentId));
       toast({ title: "Asignación eliminada" });
     } catch (e) {
       toast({ title: e instanceof Error ? e.message : "No se pudo eliminar la asignación", variant: "destructive" });
@@ -1374,25 +1385,25 @@ export default function Services() {
           </div>
         </div>
         <p className="mt-3 text-xs font-semibold text-muted-foreground">
-          {services.length} {services.length === 1 ? "servicio" : "servicios"} · {filteredServices.length} en vista
+          {filteredServices.length} de {visibleServices.length} {visibleServices.length === 1 ? "servicio" : "servicios"}
         </p>
       </div>
 
-      <div className="service-toolbar grid grid-cols-1 gap-2 min-[390px]:grid-cols-[minmax(0,1fr)_150px] sm:grid-cols-[minmax(0,1fr)_180px]">
-        <div className="min-w-0">
+      <div className="service-toolbar grid grid-cols-2 gap-2 lg:grid-cols-[minmax(0,1fr)_180px_180px]">
+        <div className="col-span-2 min-w-0 lg:col-span-1">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
               aria-label="Buscar servicios"
-              placeholder="Buscar servicios..."
-              className="h-11 rounded-xl border-zinc-200 bg-white pl-9 pr-10 shadow-none"
+              placeholder="Servicio, persona, rol o canción"
+              className="h-[44px] rounded-xl border-zinc-200 bg-white pl-9 pr-10 shadow-none"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
             {search && (
               <button
                 type="button"
-                className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-zinc-600 transition-transform hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100"
+                className="absolute right-1 top-1/2 flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center rounded-xl text-zinc-600 transition-transform hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100"
                 onClick={() => setSearch("")}
                 aria-label="Limpiar búsqueda"
               >
@@ -1402,7 +1413,7 @@ export default function Services() {
           </div>
         </div>
         <Select value={filterType} onValueChange={setFilterType}>
-          <SelectTrigger aria-label="Filtrar por tipo" className="h-11 rounded-xl border-zinc-200 bg-white shadow-none">
+          <SelectTrigger aria-label="Filtrar por tipo" className="h-[44px] rounded-xl border-zinc-200 bg-white shadow-none">
             <SelectValue placeholder="Tipo" />
           </SelectTrigger>
           <SelectContent>
@@ -1412,6 +1423,25 @@ export default function Services() {
             ))}
           </SelectContent>
         </Select>
+        <Select value={preparation} onValueChange={value => setPreparation(value as PreparationFilter)}>
+          <SelectTrigger aria-label="Filtrar por preparación" className="h-[44px] rounded-xl border-zinc-200 bg-white shadow-none">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Preparación</SelectItem>
+            <SelectItem value="no-team">Sin equipo</SelectItem>
+            <SelectItem value="no-songs">Sin canciones</SelectItem>
+            <SelectItem value="pending">Pendientes</SelectItem>
+            <SelectItem value="declined">Con rechazos</SelectItem>
+            <SelectItem value="ready">Listos</SelectItem>
+          </SelectContent>
+        </Select>
+        {(preparation !== "all" || filterType !== "all" || search) && (
+          <Button variant="ghost" className="col-span-full h-[44px] justify-self-end text-primary"
+            onClick={() => { setSearch(""); setFilterType("all"); setPreparation("all"); }}>
+            Limpiar filtros
+          </Button>
+        )}
       </div>
 
       <Dialog open={Boolean(chartItem)} onOpenChange={(open) => { if (!open) setChartSelection(null); }}>
@@ -1937,6 +1967,18 @@ export default function Services() {
                   </div>
                 </div>
 
+                {rolesByService.has(svc.id) && (
+                  <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Mis funciones">
+                    {rolesByService.get(svc.id)?.map(role => {
+                      const status = getAssignmentResponseStatus(role);
+                      return <li key={role.id} className={status === "pending"
+                        ? "rounded-lg bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900"
+                        : "rounded-lg bg-secondary px-2 py-1 text-xs font-medium text-secondary-foreground"}>
+                        {role.position || "Asignación"} · {status === "pending" ? "Pendiente" : status === "declined" ? "Rechazada" : "Confirmada"}
+                      </li>;
+                    })}
+                  </ul>
+                )}
                 <div
                   id={`service-preview-${svc.id}`}
                   className="service-disclosure"

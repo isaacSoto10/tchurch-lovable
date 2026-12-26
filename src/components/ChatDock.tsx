@@ -58,7 +58,7 @@ export function ChatDock({ keyboardOpen = false, hasBottomNav = false }: { keybo
   const churchId = selectedChurch?.id || null;
   const locale = localStorage.getItem("tchurch_language") === "en" ? "en" : "es";
   const t = copy[locale];
-  const errorText = (error: unknown) => error instanceof Error ? error.message : t.sendError;
+  const errorText = useCallback((error: unknown) => error instanceof Error ? error.message : t.sendError, [t.sendError]);
   const initialPreference = useMemo(() => readChatDockPreference(churchId), [churchId]);
   const [open, setOpen] = useState(initialPreference.open);
   const [channels, setChannels] = useState<MessageChannel[]>([]);
@@ -96,7 +96,7 @@ export function ChatDock({ keyboardOpen = false, hasBottomNav = false }: { keybo
     } catch (loadError) {
       if (!silent) setError(errorText(loadError));
     }
-  }, [fetchApi]);
+  }, [errorText, fetchApi]);
 
   const loadMessages = useCallback(async (channelId: string, silent = false) => {
     if (!silent) setLoading(true);
@@ -112,7 +112,7 @@ export function ChatDock({ keyboardOpen = false, hasBottomNav = false }: { keybo
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [fetchApi]);
+  }, [errorText, fetchApi]);
 
   useEffect(() => {
     const preference = readChatDockPreference(churchId);
@@ -413,7 +413,7 @@ export function ChatDock({ keyboardOpen = false, hasBottomNav = false }: { keybo
           className="relative flex h-14 min-w-14 items-center justify-center gap-2 rounded-2xl bg-zinc-950 px-4 text-sm font-semibold text-white shadow-[0_14px_36px_rgba(24,24,27,0.3)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           aria-label={unreadCount ? `${t.open}, ${unreadCount} ${t.unread}` : t.open}
         >
-          <MessageCircle className="h-5 w-5" /><span className="hidden sm:inline">{t.chat}</span>
+          <MessageCircle className="h-5 w-5" /><span className="tchurch-chat-label hidden sm:inline">{t.chat}</span>
           {unreadCount > 0 && <span className="absolute -right-1.5 -top-1.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-bold ring-2 ring-white">{unreadCount > 99 ? "99+" : unreadCount}</span>}
           {realtime && <Wifi className="absolute bottom-1.5 right-1.5 h-2.5 w-2.5 text-emerald-300" />}
         </button>

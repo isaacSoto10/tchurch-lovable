@@ -21,8 +21,9 @@ import { useApi } from "@/hooks/useApi";
 import { useAppAuth } from "@/hooks/useAppAuth";
 import { useChurch } from "@/providers/ChurchProvider";
 import { useToast } from "@/components/ui/use-toast";
-import { Clock, Loader2, MapPin, Plus, Trash2, UserRound } from "lucide-react";
+import { Clock, Loader2, MapPin, Plus, Search, Trash2, UserRound } from "lucide-react";
 import { eventCollectionPath, eventCrudRequest, getChurchId } from "@/lib/api";
+import { eventAvailability, matchesAgendaSearch } from "@/lib/agendaTools";
 import { preloadAppRoute } from "@/lib/appRoutePreloaders";
 import { readSessionSnapshot, sessionSnapshotKey, writeSessionSnapshot } from "@/lib/sessionSnapshots";
 import type { ChurchEvent, KnownEventType } from "@/types/events";
@@ -163,6 +164,12 @@ function initialSignupItems(form: typeof emptyForm) {
 }
 
 export default function Events() {
+  const { userId } = useAppAuth();
+  const { selectedChurch } = useChurch();
+  return <EventCatalog key={JSON.stringify([userId, selectedChurch?.id])} />;
+}
+
+function EventCatalog() {
   const navigate = useNavigate();
   const { userId } = useAppAuth();
   const { selectedChurch } = useChurch();
@@ -177,6 +184,8 @@ export default function Events() {
   const [editingEvent, setEditingEvent] = useState<EventItem | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [search, setSearch] = useState("");
+  const [openOnly, setOpenOnly] = useState(false);
   const [mineOnly, setMineOnly] = useState(false);
   const [typeFilter, setTypeFilter] = useState("");
   const loadedOnceRef = useRef(false);
@@ -187,7 +196,17 @@ export default function Events() {
 
   const canManage = selectedChurch?.role === "ADMIN" || selectedChurch?.role === "PLANNER";
   const now = Date.now();
+  const hasFilters = Boolean(typeFilter || mineOnly || openOnly || search);
+  function clearFilters() {
+    setSearch("");
+    setTypeFilter("");
+    setMineOnly(false);
+    setOpenOnly(false);
+  }
+
   const filteredEvents = events.filter((event) =>
+    matchesAgendaSearch(search, event.title, event.location, event.ministryName, leaderName(event)) &&
+    (!openOnly || eventAvailability(event, now).open) &&
     (!typeFilter || event.type === typeFilter) && (!mineOnly || ["yes", "maybe"].includes(event.myRegistration?.status || "")),
   );
   const upcoming = filteredEvents
@@ -246,11 +265,11 @@ export default function Events() {
     } catch (error) {
       console.error("No se pudieron cargar los eventos:", error);
       setError(error instanceof Error ? error.message : "No pudimos cargar los eventos.");
-      if (!snapshot) toast({ title: "No pudimos cargar los eventos", variant: "destructive" });
+      setEvents([]);
     } finally {
       setLoading(false);
     }
-  }, [applyPageData, canManage, fetchApi, snapshotKey, toast]);
+  }, [applyPageData, canManage, fetchApi, snapshotKey]);
 
   useEffect(() => {
     loadPage();
@@ -428,13 +447,21 @@ export default function Events() {
         )}
       </header>
 
-      <Button aria-pressed={mineOnly} variant={mineOnly ? "default" : "outline"} onClick={() => setMineOnly(!mineOnly)}>Mis eventos</Button>
-      <label className="block max-w-sm space-y-1.5">
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_14rem] sm:items-end">
+        <label className="block min-w-0 space-y-1.5">
+          <span className="text-sm font-semibold text-foreground">Buscar eventos</span>
+          <span className="relative block">
+            <Search className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" aria-hidden />
+            <Input className="h-[44px] rounded-xl bg-card pl-9" type="search" value={search}
+              placeholder="Nombre, lugar, ministerio o líder" onChange={e => setSearch(e.target.value)} />
+          </span>
+        </label>
+      <label className="block space-y-1.5">
         <span className="text-sm font-semibold text-foreground">Tipo de evento</span>
         <select
           value={typeFilter}
           onChange={(event) => setTypeFilter(event.target.value)}
-          className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm font-medium text-foreground outline-none focus:ring-2 focus:ring-ring"
+          className="min-h-[44px] w-full rounded-xl border border-border bg-card px-3 text-sm font-medium text-foreground outline-none focus:ring-2 focus:ring-ring"
         >
           <option value="">Todos los tipos</option>
           {EVENT_TYPES.map((eventType) => (
@@ -443,6 +470,13 @@ export default function Events() {
         </select>
       </label>
 
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button className="h-[44px] px-3" aria-pressed={mineOnly} variant={mineOnly ? "default" : "outline"} onClick={() => setMineOnly(!mineOnly)}>Mis eventos</Button>
+        <Button className="h-[44px] px-3" aria-pressed={openOnly} variant={openOnly ? "default" : "outline"} onClick={() => setOpenOnly(!openOnly)}>Con cupo</Button>
+        {!error && <span className="text-sm text-muted-foreground" role="status">{upcoming.length + past.length} {upcoming.length + past.length === 1 ? "evento" : "eventos"}</span>}
+        {hasFilters && <Button variant="ghost" className="h-[44px] text-primary" onClick={clearFilters}>Limpiar filtros</Button>}
+      </div>
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">
           <p className="font-semibold">No pudimos cargar los eventos.</p>
@@ -453,15 +487,15 @@ export default function Events() {
         </div>
       )}
 
-      <section className="space-y-3">
+      {!error && !upcoming.length && !past.length ? (
+        <EmptyState text={hasFilters ? "No hay coincidencias. Limpia los filtros o prueba otro nombre." : "Aún no hay eventos."} />
+      ) : null}
+      {upcoming.length > 0 && <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-muted-foreground">Próximos eventos</h2>
           <Badge variant="outline">{upcoming.length}</Badge>
         </div>
-        {upcoming.length === 0 ? (
-          <EmptyState text="No hay próximos eventos." />
-        ) : (
-          upcoming.map((event) => (
+        {upcoming.map((event) => (
             <EventCard
               key={event.id}
               event={event}
@@ -471,19 +505,15 @@ export default function Events() {
               onEdit={() => openEditDialog(event)}
               onDelete={() => setDeleteId(event.id)}
             />
-          ))
-        )}
-      </section>
+          ))}
+      </section>}
 
-      <section className="space-y-3">
+      {past.length > 0 && <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-muted-foreground">Eventos anteriores</h2>
           <Badge variant="outline">{past.length}</Badge>
         </div>
-        {past.length === 0 ? (
-          <EmptyState text="Los eventos anteriores aparecerán aquí." />
-        ) : (
-          past.slice(0, 10).map((event) => (
+        {past.map((event) => (
             <EventCard
               key={event.id}
               event={event}
@@ -494,9 +524,8 @@ export default function Events() {
               onEdit={() => openEditDialog(event)}
               onDelete={() => setDeleteId(event.id)}
             />
-          ))
-        )}
-      </section>
+          ))}
+      </section>}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-2xl">
@@ -790,7 +819,7 @@ function EventCard({
       className="app-card cursor-pointer transition-colors hover:border-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       role="link"
       tabIndex={0}
-      aria-label={`Abrir ${event.title}`}
+      aria-label={`Abrir ${event.title}, ${eventAvailability(event).label}`}
       onClick={onOpen}
       onFocus={onPreload}
       onPointerEnter={onPreload}
@@ -807,7 +836,8 @@ function EventCard({
           <div className="h-12 w-1 rounded-full bg-primary" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap gap-2">
-              <Badge variant="outline">{event.myRegistration?.status === "yes" ? "Confirmado" : new Date(event.endDate || event.date).getTime() < Date.now() ? "Finalizado" : event.registrationEnabled === false ? "Registro cerrado" : event.capacity && (event.registrationSummary?.totalPeople ?? 0) >= event.capacity ? "Cupo agotado" : "Abierto"}</Badge>
+              {event.myRegistration?.status === "yes" && <Badge>Confirmado</Badge>}
+              <Badge variant="outline">{eventAvailability(event).label}</Badge>
               <Badge variant="secondary">{getEventTypeLabel(event.type)}</Badge>
               {event.ministryName && (
                 <Badge variant="outline" className="gap-1">

@@ -45,6 +45,8 @@ const MOBILE_CONTENT_CLEARANCE = "var(--tchurch-mobile-content-clearance, var(--
 const MOBILE_CONTENT_WITH_CHAT_CLEARANCE = `calc(${MOBILE_CONTENT_CLEARANCE} + 3.75rem)`;
 
 const mobileNavGeometryStyle = {
+  paddingLeft: "env(safe-area-inset-left, 0px)",
+  paddingRight: "env(safe-area-inset-right, 0px)",
   [SAFE_BOTTOM_VAR]: `${getMobileNavSafeBottom()}px`,
   [NAV_RESERVED_SPACE_VAR]: `${getMobileNavReservedSpace()}px`,
   [PAGE_BOTTOM_BUFFER_VAR]: `${getMobilePageBottomBuffer()}px`,
@@ -85,6 +87,7 @@ function AppLayoutInner() {
   const isSermonsRoute = location.pathname === "/app/media" || location.pathname.startsWith("/app/media/");
   const contentRouteKey = isSermonsRoute || location.pathname === "/app/ministries" ? location.pathname : routeKey;
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const bottomClearance = keyboardOpen ? 0 : isMessagesRoute || isSermonsRoute ? MOBILE_CONTENT_CLEARANCE : MOBILE_CONTENT_WITH_CHAT_CLEARANCE;
   const [visualHeight, setVisualHeight] = useState<number | null>(null);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
@@ -242,8 +245,8 @@ function AppLayoutInner() {
           ].join(" ")}
           style={{
             paddingTop: useCompactNavigation ? undefined : "max(var(--app-safe-area-top), 1.5rem)",
-            paddingBottom: showShortcutBar ? (keyboardOpen ? 0 : isMessagesRoute || isSermonsRoute ? MOBILE_CONTENT_CLEARANCE : MOBILE_CONTENT_WITH_CHAT_CLEARANCE) : undefined,
-            scrollPaddingBottom: showShortcutBar ? (keyboardOpen ? 0 : isMessagesRoute || isSermonsRoute ? MOBILE_CONTENT_CLEARANCE : MOBILE_CONTENT_WITH_CHAT_CLEARANCE) : undefined,
+            paddingBottom: showShortcutBar ? (isMessagesRoute ? bottomClearance : 0) : undefined,
+            scrollPaddingBottom: showShortcutBar ? bottomClearance : undefined,
           }}
         >
           {!useCompactNavigation ? (
@@ -259,11 +262,13 @@ function AppLayoutInner() {
               </div>
             </div>
           ) : null}
-          <div key={contentRouteKey} data-route-content className={isMessagesRoute ? "h-full min-h-0 min-w-0" : "min-w-0"}>
+          <div key={contentRouteKey} data-route-content className={isMessagesRoute ? "h-full min-h-0 min-w-0" : "min-w-0 shrink-0"}>
             <Suspense fallback={<RouteContentFallback />}>
               <Outlet />
             </Suspense>
           </div>
+          {/* WebKit can drop trailing flex padding when a short page ends behind the tab bar. */}
+          {showShortcutBar && !isMessagesRoute && <div aria-hidden="true" className="shrink-0" style={{ height: bottomClearance }} />}
         </div>
       </SidebarInset>
       {!isSermonsRoute ? <ChatDock keyboardOpen={keyboardOpen} hasBottomNav={showShortcutBar} /> : null}

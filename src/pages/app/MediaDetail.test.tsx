@@ -9,6 +9,10 @@ const { fetchApiMock, toastMock } = vi.hoisted(() => ({
   toastMock: vi.fn(),
 }));
 
+vi.mock("@/hooks/useAppAuth", () => ({
+  useAppAuth: () => ({ userId: "member-1" }),
+}));
+
 vi.mock("@/hooks/useApi", () => ({
   useApi: () => ({ fetchApi: fetchApiMock }),
 }));

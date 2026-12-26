@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Calendar,
+  CalendarPlus,
   Check,
   ClipboardCheck,
   Clock,
@@ -48,6 +49,8 @@ import {
   updateEventSignupItem,
   updateEventRsvp,
 } from "@/lib/api";
+import { eventAvailability, eventDirectionsUrl } from "@/lib/agendaTools";
+import { shareEventCalendar } from "@/lib/exportEventCalendar";
 import { createEventRegistrationQrDataUrl } from "@/lib/eventQr";
 import {
   flushQueuedEventCheckIns,
@@ -320,6 +323,9 @@ export default function EventDetail() {
   const { getToken, user, userId } = useAppAuth();
   const { toast } = useToast();
 
+  const [exporting, setExporting] = useState(false);
+  const fromAgenda = location.state?.fromAgenda === true;
+  const goBack = () => fromAgenda ? navigate(-1) : navigate("/app/events");
   const [activeTab, setActiveTab] = useState<TabValue>(() => routeTab(location.pathname));
   const [event, setEvent] = useState<ChurchEvent | null>(null);
   const [loading, setLoading] = useState(true);
@@ -507,11 +513,11 @@ export default function EventDetail() {
     const nextTab = routeTab(location.pathname);
     if (event?.requiresCheckIn === false && nextTab === "admin") {
       setActiveTab("details");
-      if (id) navigate(tabPath(id, "details"), { replace: true });
+      if (id) navigate(tabPath(id, "details"), { replace: true, state: { fromAgenda } });
       return;
     }
     setActiveTab(nextTab);
-  }, [event?.requiresCheckIn, id, location.pathname, navigate]);
+  }, [event?.requiresCheckIn, fromAgenda, id, location.pathname, navigate]);
 
   useEffect(() => {
     if (event && activeTab === "qr" && !qrDataUrl && !qrLoading && !qrAttempted) {
@@ -530,11 +536,11 @@ export default function EventDetail() {
     if (!id) return;
     if (!checkInEnabled && tab === "admin") {
       setActiveTab("details");
-      navigate(tabPath(id, "details"), { replace: true });
+      navigate(tabPath(id, "details"), { replace: true, state: { fromAgenda } });
       return;
     }
     setActiveTab(tab);
-    navigate(tabPath(id, tab), { replace: true });
+    navigate(tabPath(id, tab), { replace: true, state: { fromAgenda } });
   }
 
   function updateRsvpAnswer(question: EventQuestion, value: string | boolean) {
@@ -1057,14 +1063,28 @@ export default function EventDetail() {
     return (
       <div className="p-4 text-center">
         <p className="text-muted-foreground">Evento no encontrado</p>
-        <Button variant="ghost" onClick={() => navigate("/app/events")} className="mt-2">
+        <Button variant="ghost" onClick={goBack} className="mt-2">
           Volver
         </Button>
       </div>
     );
   }
 
+  const directions = eventDirectionsUrl(event.location, true);
+  const availability = eventAvailability(event);
   const eventLeader = leaderName(event);
+  async function exportEvent() {
+    if (!event || exporting) return;
+    setExporting(true);
+    try {
+      if (await shareEventCalendar(event)) toast({ title: "Archivo de calendario listo" });
+    } catch {
+      toast({ title: "No se pudo exportar el evento", description: "Revisa la fecha y vuelve a intentarlo.", variant: "destructive" });
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const signupItemFormClaimedQuantity = editingSignupItem ? Number(signupItemCounts(editingSignupItem).claimed || 0) : 0;
   const signupItemFormMinQuantity = Math.max(signupItemFormClaimedQuantity, 1);
 
@@ -1072,7 +1092,7 @@ export default function EventDetail() {
     <div className="min-h-screen bg-zinc-50">
       <div className="sticky top-0 z-10 border-b border-zinc-200 bg-white">
         <div className="flex items-center gap-3 px-4 py-3">
-          <button onClick={() => navigate("/app/events")} className="-ml-2 rounded-lg p-2 hover:bg-zinc-100">
+          <button onClick={goBack} aria-label={fromAgenda ? "Volver a la agenda" : "Volver a eventos"} className="-ml-2 flex h-[44px] w-[44px] items-center justify-center rounded-lg hover:bg-zinc-100">
             <ArrowLeft className="h-5 w-5 text-zinc-600" />
           </button>
           <div className="min-w-0 flex-1">
@@ -1104,19 +1124,19 @@ export default function EventDetail() {
 
         <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
           <TabsList className={`grid h-auto w-full grid-cols-2 gap-1 rounded-lg bg-zinc-200/70 p-1 ${canCheckIn ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}>
-            <TabsTrigger value="details" className="h-10 whitespace-normal text-xs">Detalles</TabsTrigger>
-            <TabsTrigger value="rsvp" className="h-10 whitespace-normal text-xs">RSVP</TabsTrigger>
-            <TabsTrigger value="qr" className="h-10 whitespace-normal text-xs">QR registro</TabsTrigger>
-            <TabsTrigger value="participation" className="h-10 whitespace-normal text-xs">Participación</TabsTrigger>
-            {canCheckIn && <TabsTrigger value="admin" className="h-10 whitespace-normal text-xs">Asistencia</TabsTrigger>}
+            <TabsTrigger value="details" className="h-[44px] whitespace-normal text-xs">Detalles</TabsTrigger>
+            <TabsTrigger value="rsvp" className="h-[44px] whitespace-normal text-xs">RSVP</TabsTrigger>
+            <TabsTrigger value="qr" className="h-[44px] whitespace-normal text-xs">QR registro</TabsTrigger>
+            <TabsTrigger value="participation" className="h-[44px] whitespace-normal text-xs">Participación</TabsTrigger>
+            {canCheckIn && <TabsTrigger value="admin" className="h-[44px] whitespace-normal text-xs">Asistencia</TabsTrigger>}
           </TabsList>
 
           <TabsContent value="details" className="space-y-4">
             {myRsvp === "yes" && event.requiresCheckIn !== false ? (
-              <Button className="min-h-11 w-full" onClick={() => navigate(`/app/events/${event.id}/my-qr`)}>Mostrar mi QR de entrada</Button>
+              <Button className="min-h-[44px] w-full" onClick={() => navigate(`/app/events/${event.id}/my-qr`)}>Mostrar mi QR de entrada</Button>
             ) : event.registrationEnabled !== false ? (
-              <Button className="min-h-11 w-full" onClick={() => handleTabChange("rsvp")}>
-                {myRsvp ? "Revisar mi respuesta" : event.capacity && (event.registrationSummary?.totalPeople ?? 0) >= event.capacity ? "Ver cupo y opciones" : "Confirmar mi asistencia"}
+              <Button className="min-h-[44px] w-full" onClick={() => handleTabChange("rsvp")}>
+                {myRsvp ? "Revisar mi respuesta" : !availability.open ? "Ver cupo y opciones" : "Confirmar mi asistencia"}
               </Button>
             ) : null}
             <Card>
@@ -1129,6 +1149,7 @@ export default function EventDetail() {
                       {event.ministryName}
                     </Badge>
                   )}
+                  <Badge variant="outline">{availability.label}</Badge>
                   {myRsvp && <StatusBadge status={myRsvp} />}
                 </div>
 
@@ -1142,6 +1163,14 @@ export default function EventDetail() {
                   {eventLeader && <InfoRow icon={<UserRound className="h-4 w-4" />} text={eventLeader} />}
                 </div>
 
+                <div className="flex flex-wrap gap-2">
+                  {directions && <Button asChild variant="outline" className="min-h-[44px] flex-1">
+                    <a href={directions} target="_blank" rel="noopener noreferrer"><MapPin className="h-4 w-4" /> Cómo llegar</a>
+                  </Button>}
+                  <Button className="min-h-[44px] flex-1" variant="outline" disabled={exporting} onClick={exportEvent}>
+                    <CalendarPlus className="h-4 w-4" /> {exporting ? "Preparando…" : "Exportar calendario"}
+                  </Button>
+                </div>
                 {event.description && (
                   <>
                     <Separator />

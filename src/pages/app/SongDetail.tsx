@@ -299,7 +299,7 @@ export default function SongDetail() {
       {/* Header */}
       <div className="app-card-soft overflow-hidden">
         <div className="flex items-center gap-3 px-4 py-4">
-          <button onClick={() => navigate("/app/songs")} className="-ml-1 flex h-10 w-10 items-center justify-center rounded-2xl bg-white shadow-sm hover:bg-zinc-50">
+          <button aria-label="Volver a canciones" onClick={() => navigate("/app/songs")} className="-ml-1 flex h-[44px] w-[44px] items-center justify-center rounded-2xl bg-white shadow-sm hover:bg-zinc-50">
             <ArrowLeft className="w-5 h-5 text-zinc-600" />
           </button>
           <div className="flex-1 min-w-0">

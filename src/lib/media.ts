@@ -581,8 +581,9 @@ export function isMediaEndpointUnavailableError(error: unknown) {
   return status === 503 && code === "live_destinations_unavailable";
 }
 
-export function mediaSnapshotKey(churchId: string | null | undefined) {
-  return `${MEDIA_SNAPSHOT_PREFIX}:${churchId || "no-church"}`;
+export function mediaSnapshotKey(churchId: string | null | undefined, accountId?: string | null) {
+  const prefix = `${MEDIA_SNAPSHOT_PREFIX}:${churchId || "no-church"}`;
+  return accountId ? prefix + ":" + encodeURIComponent(accountId) : prefix;
 }
 
 export function isServiceMediaResponse(value: unknown): value is ServiceMediaResponse {
@@ -625,14 +626,11 @@ export function clearMediaSnapshots(churchId?: string | null) {
   if (typeof window === "undefined" || !window.sessionStorage) return;
 
   try {
-    if (churchId) {
-      window.sessionStorage.removeItem(mediaSnapshotKey(churchId));
-      return;
-    }
-
+    const churchKey = churchId ? mediaSnapshotKey(churchId) : null;
     for (let index = window.sessionStorage.length - 1; index >= 0; index -= 1) {
       const key = window.sessionStorage.key(index);
-      if (key?.startsWith(`${MEDIA_SNAPSHOT_PREFIX}:`)) {
+      if (key?.startsWith(`${MEDIA_SNAPSHOT_PREFIX}:`) &&
+          (!churchKey || key === churchKey || key.startsWith(churchKey + ":"))) {
         window.sessionStorage.removeItem(key);
       }
     }

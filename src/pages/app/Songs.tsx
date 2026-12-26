@@ -9,6 +9,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Search, Pencil, Trash2, Loader2, FileClock } from "lucide-react";
+import { useChurch } from "@/providers/ChurchProvider";
+import { useAppAuth } from "@/hooks/useAppAuth";
+import { useSongCatalogFilters, type SongSort } from "@/hooks/useSongCatalogFilters";
 import { useApi } from "@/hooks/useApi";
 import { useToast } from "@/components/ui/use-toast";
 import { getSongDisplayKey, type SongArrangement } from "@/lib/songDisplay";
@@ -29,24 +32,28 @@ interface Song {
   arrangements?: SongArrangement[] | null;
 }
 
-type SongSort = "lastUsed" | "createdAt" | "title" | "artist" | "key";
-
 const MUSICAL_KEYS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "Cm", "C#m", "Dm", "D#m", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "A#m", "Bm"];
 const SONG_SEARCH_DEBOUNCE_MS = Capacitor.isNativePlatform() ? 350 : 900;
 const SONG_SEARCH_MIN_LENGTH = 2;
 
 export default function Songs() {
+  const { userId } = useAppAuth();
+  const { selectedChurch } = useChurch();
+  const scope = userId && selectedChurch?.id ? JSON.stringify([userId, selectedChurch.id]) : null;
+  return <SongCatalog key={scope} scope={scope} />;
+}
+
+function SongCatalog({ scope }: { scope: string | null }) {
   const navigate = useNavigate();
   const { fetchApi } = useApi();
   const { toast } = useToast();
   const [canManageLyrics, setCanManageLyrics] = useState<boolean | null>(null);
   const [hasPendingProposals, setHasPendingProposals] = useState(false);
   const [songs, setSongs] = useState<Song[]>([]);
-  const [search, setSearch] = useState("");
-  const [appliedSearch, setAppliedSearch] = useState("");
-  const [artistFilter, setArtistFilter] = useState("all");
-  const [keyFilter, setKeyFilter] = useState("all");
-  const [sortBy, setSortBy] = useState<SongSort>("lastUsed");
+  const { search, setSearch, artistFilter, setArtistFilter, keyFilter, setKeyFilter, sortBy, setSortBy, clearFilters, hasFilters } = useSongCatalogFilters(scope);
+  const [debouncedSearch, setDebouncedSearch] = useState(() => search.trim());
+  const appliedSearch = search.trim().length < SONG_SEARCH_MIN_LENGTH ? "" : debouncedSearch;
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const songRequestIdRef = useRef(0);
@@ -65,6 +72,7 @@ export default function Songs() {
   });
 
   const loadSongs = useCallback((nextSearch: string) => {
+    setFailed(false);
     const requestId = songRequestIdRef.current + 1;
     songRequestIdRef.current = requestId;
     const params = new URLSearchParams();
@@ -76,14 +84,17 @@ export default function Songs() {
     const shouldShowBlockingLoader = !hasLoadedSongsRef.current;
     setLoading(shouldShowBlockingLoader);
     setRefreshing(!shouldShowBlockingLoader);
-    fetchApi(`/songs?${params.toString()}`)
+    fetchApi(`/songs?${params.toString()}`, { cache: "no-store" })
       .then((data) => {
         if (songRequestIdRef.current !== requestId) return;
-        setSongs(Array.isArray(data) ? data : []);
+        if (!Array.isArray(data)) throw new Error("Catálogo no disponible");
+        setSongs(data);
         hasLoadedSongsRef.current = true;
       })
-      .catch((e) => {
-        if (songRequestIdRef.current === requestId) console.error("No se pudieron cargar las canciones:", e);
+      .catch(() => {
+        if (songRequestIdRef.current !== requestId) return;
+        setSongs([]);
+        setFailed(true);
       })
       .finally(() => {
         if (songRequestIdRef.current === requestId) {
@@ -95,18 +106,18 @@ export default function Songs() {
 
   useEffect(() => {
     const trimmedSearch = search.trim();
-    if (!trimmedSearch) {
-      setAppliedSearch("");
+    if (trimmedSearch.length < SONG_SEARCH_MIN_LENGTH) {
+      setDebouncedSearch("");
       return;
     }
-    if (trimmedSearch.length < SONG_SEARCH_MIN_LENGTH) return;
 
-    const timer = window.setTimeout(() => setAppliedSearch(trimmedSearch), SONG_SEARCH_DEBOUNCE_MS);
+    const timer = window.setTimeout(() => setDebouncedSearch(trimmedSearch), SONG_SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [search]);
 
   useEffect(() => {
     loadSongs(appliedSearch);
+    return () => { songRequestIdRef.current += 1; };
   }, [appliedSearch, loadSongs]);
 
   useEffect(() => {
@@ -229,7 +240,7 @@ export default function Songs() {
   }, [appliedSearch, artistFilter, keyFilter, songs, sortBy]);
 
   if (loading) {
-    return <div className="flex items-center justify-center py-20"><div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full" /></div>;
+    return <div role="status" aria-label="Cargando canciones" className="flex items-center justify-center py-20"><div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full" /></div>;
   }
 
   return (
@@ -242,51 +253,54 @@ export default function Songs() {
             <p className="mt-1 text-sm text-muted-foreground">Encuentra acordes, letras, tonalidades y videos para el equipo.</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => navigate("/app/songs/proposals")} className="relative h-11 rounded-2xl px-3">
+            <Button variant="outline" size="sm" aria-label="Propuestas" onClick={() => navigate("/app/songs/proposals")} className="relative h-[44px] rounded-2xl px-3">
               <FileClock className="h-4 w-4 sm:mr-2" /><span className="hidden sm:inline">Propuestas</span>
               {hasPendingProposals && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-primary ring-2 ring-white" aria-label="Hay propuestas pendientes" />}
             </Button>
-            {canManageLyrics === true && <Button size="sm" onClick={openNewDialog} className="h-11 rounded-2xl px-4"><Plus className="w-4 h-4 mr-1" /> Nueva</Button>}
+            {canManageLyrics === true && <Button size="sm" onClick={openNewDialog} className="h-[44px] rounded-2xl px-4"><Plus className="w-4 h-4 mr-1" /> Nueva</Button>}
           </div>
         </div>
       </div>
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_180px_160px_180px]">
-        <div className="relative">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-[minmax(0,1fr)_180px_160px_180px]">
+        <div className="relative col-span-full lg:col-span-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           {refreshing && (
             <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
           )}
           <Input
+            aria-label="Buscar canciones"
             placeholder="Buscar por título, artista o tonalidad..."
-            className="h-12 rounded-2xl border-zinc-200 bg-white pl-9 pr-9 shadow-sm"
+            className="h-[48px] rounded-2xl border-zinc-200 bg-white pl-9 pr-9 shadow-sm"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
         <Select value={artistFilter} onValueChange={setArtistFilter}>
-          <SelectTrigger className="h-12 rounded-2xl border-zinc-200 bg-white shadow-sm">
+          <SelectTrigger aria-label="Filtrar por artista" className="h-[48px] min-w-0 rounded-2xl border-zinc-200 bg-white shadow-sm">
             <SelectValue placeholder="Artista" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos los artistas</SelectItem>
+            {artistFilter !== "all" && !artists.includes(artistFilter) && <SelectItem value={artistFilter}>{artistFilter}</SelectItem>}
             {artists.map((artist) => (
               <SelectItem key={artist} value={artist}>{artist}</SelectItem>
             ))}
           </SelectContent>
         </Select>
         <Select value={keyFilter} onValueChange={setKeyFilter}>
-          <SelectTrigger className="h-12 rounded-2xl border-zinc-200 bg-white shadow-sm">
+          <SelectTrigger aria-label="Filtrar por tonalidad" className="h-[48px] min-w-0 rounded-2xl border-zinc-200 bg-white shadow-sm">
             <SelectValue placeholder="Tonalidad" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todas las tonalidades</SelectItem>
+            {keyFilter !== "all" && !keys.includes(keyFilter) && <SelectItem value={keyFilter}>{keyFilter}</SelectItem>}
             {keys.map((key) => (
               <SelectItem key={key} value={key}>{key}</SelectItem>
             ))}
           </SelectContent>
         </Select>
         <Select value={sortBy} onValueChange={(value) => setSortBy(value as SongSort)}>
-          <SelectTrigger aria-label="Ordenar canciones" className="h-12 rounded-2xl border-zinc-200 bg-white shadow-sm">
+          <SelectTrigger aria-label="Ordenar canciones" className="col-span-full h-[48px] min-w-0 sm:col-span-1 rounded-2xl border-zinc-200 bg-white shadow-sm">
             <SelectValue placeholder="Ordenar" />
           </SelectTrigger>
           <SelectContent>
@@ -298,6 +312,18 @@ export default function Songs() {
           </SelectContent>
         </Select>
       </div>
+
+      {hasFilters && <div className="flex items-center justify-between gap-2">
+        <span role="status" className="text-sm text-muted-foreground">
+          {search.trim().length === 1 ? "Escribe al menos dos caracteres para buscar." :
+            refreshing ? "Actualizando…" : !failed ? filtered.length + (filtered.length === 1 ? " canción" : " canciones") : ""}
+        </span>
+        <Button className="h-[44px] text-primary" variant="ghost" onClick={clearFilters}>Limpiar filtros</Button>
+      </div>}
+      {failed && <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">
+        <p>No pudimos cargar las canciones.</p>
+        <Button variant="outline" className="mt-2 h-[44px]" onClick={() => loadSongs(appliedSearch)}>Reintentar</Button>
+      </div>}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>
@@ -375,10 +401,10 @@ export default function Songs() {
       </AlertDialog>
 
       <div className="grid gap-3">
-        {filtered.map((s) => (
-          <Card key={s.id} className="app-card cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-md" onClick={() => navigate(`/app/songs/${s.id}`)}>
+        {!refreshing && filtered.map((s) => (
+          <Card key={s.id} className="app-card transition-all hover:-translate-y-0.5 hover:shadow-md">
             <CardContent className="flex items-center justify-between gap-3 p-4">
-              <div className="flex min-w-0 items-center gap-3">
+              <button type="button" onClick={() => navigate(`/app/songs/${s.id}`)} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left focus-visible:ring-2 focus-visible:ring-ring">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-sm font-bold text-primary">
                   {getEffectiveKey(s) || "—"}
                 </div>
@@ -387,15 +413,15 @@ export default function Songs() {
                   {s.author && <div className="text-sm text-muted-foreground">{s.author}</div>}
                   <div className="text-xs text-muted-foreground">{formatSongLastUsedLabel(s.lastUsedAt)}</div>
                 </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
+              </button>
+              <div className="flex shrink-0 items-center gap-1">
                 {s.bpm && <span className="mr-1 rounded-full bg-zinc-100 px-2 py-1 text-xs font-semibold text-muted-foreground">{s.bpm} BPM</span>}
                 {canManageLyrics === true && (
                   <>
-                    <Button variant="ghost" size="icon" className="h-9 w-9 rounded-xl" onClick={() => openEditDialog(s)}>
+                    <Button variant="ghost" size="icon" aria-label={`Editar ${getTitle(s)}`} className="h-[44px] w-[44px] rounded-xl" onClick={() => openEditDialog(s)}>
                       <Pencil className="w-4 h-4" />
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-9 w-9 rounded-xl" onClick={() => setDeleteId(s.id)}>
+                    <Button variant="ghost" size="icon" aria-label={`Eliminar ${getTitle(s)}`} className="h-[44px] w-[44px] rounded-xl" onClick={() => setDeleteId(s.id)}>
                       <Trash2 className="w-4 h-4 text-destructive" />
                     </Button>
                   </>
@@ -404,7 +430,7 @@ export default function Songs() {
             </CardContent>
           </Card>
         ))}
-        {filtered.length === 0 && (
+        {!refreshing && !failed && filtered.length === 0 && (
           <div className="app-card p-8 text-center text-sm text-muted-foreground">No se encontraron canciones.</div>
         )}
       </div>

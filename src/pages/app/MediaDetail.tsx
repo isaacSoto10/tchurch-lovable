@@ -1,3 +1,7 @@
+import { useSavedSermons } from "@/hooks/useSavedSermons";
+import { savedSermonsKey } from "@/lib/saved-sermons";
+import { useAppAuth } from "@/hooks/useAppAuth";
+import { SaveSermon } from "@/components/SavedSermons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, BookOpen, CalendarDays, Radio, Tag, UserRound } from "lucide-react";
@@ -71,6 +75,14 @@ function DetailFact({ label, value, icon: Icon, href }: {
 }
 
 export default function MediaDetail() {
+  const { userId } = useAppAuth();
+  const { selectedChurch } = useChurch();
+  const storageKey = savedSermonsKey(userId, selectedChurch?.id);
+  return <MediaDetailForUser key={storageKey} storageKey={storageKey} accountId={userId} />;
+}
+
+function MediaDetailForUser({ storageKey, accountId }: { storageKey: string | null; accountId?: string | null }) {
+  const bookmarks = useSavedSermons(storageKey);
   const { id } = useParams();
   const { fetchApi } = useApi();
   const { toast } = useToast();
@@ -81,7 +93,7 @@ export default function MediaDetail() {
   const [library, setLibrary] = useState<ServiceMediaResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const requestGenerationRef = useRef(0);
-  const snapshotKey = mediaSnapshotKey(selectedChurch?.id ?? null);
+  const snapshotKey = mediaSnapshotKey(selectedChurch?.id, accountId);
 
   const loadDetail = useCallback(async () => {
     const requestGeneration = ++requestGenerationRef.current;
@@ -217,6 +229,7 @@ export default function MediaDetail() {
             <h1 className="mt-4 break-words text-2xl font-semibold leading-tight tracking-[-0.025em] text-zinc-950 sm:text-3xl">{title}</h1>
             {item.serviceTitle && item.serviceTitle !== title ? <p className="mt-2 text-sm text-zinc-600">{item.serviceTitle}</p> : null}
 
+            <div className="mt-4"><SaveSermon bookmarks={bookmarks} id={item.id} /></div>
             <div className="mt-6">
               <DetailFact label="Fecha" value={formatMediaDate(item.date)} icon={CalendarDays} />
               <DetailFact label="Predicador" value={item.speaker || "No asignado"} icon={UserRound} />

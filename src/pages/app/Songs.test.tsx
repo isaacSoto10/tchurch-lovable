@@ -11,6 +11,9 @@ vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
 }));
 
+vi.mock("@/hooks/useAppAuth", () => ({ useAppAuth: () => ({ userId: "actor" }) }));
+vi.mock("@/lib/songLyricsProposals", () => ({ listSongLyricsProposals: async () => ({ permissions: {}, proposals: [] }) }));
+
 vi.mock("@/hooks/useApi", () => ({
   useApi: () => ({ fetchApi: fetchApiMock }),
 }));
@@ -20,7 +23,7 @@ vi.mock("@/components/ui/use-toast", () => ({
 }));
 
 vi.mock("@/providers/ChurchProvider", () => ({
-  useChurch: () => ({ selectedChurch: { role: "ADMIN" } }),
+  useChurch: () => ({ selectedChurch: { id: "church", role: "ADMIN" } }),
 }));
 
 const songs = [
@@ -42,6 +45,7 @@ function lastSongRequest() {
 
 describe("Songs", () => {
   beforeEach(() => {
+    sessionStorage.clear();
     vi.useFakeTimers();
     fetchApiMock.mockResolvedValue(songs);
   });
@@ -80,9 +84,10 @@ describe("Songs", () => {
 
     fireEvent.change(screen.getByPlaceholderText("Buscar por título, artista o tonalidad..."), { target: { value: "R" } });
     await flushTimers(950);
-    expect(fetchApiMock).toHaveBeenCalledTimes(2);
+    expect(fetchApiMock).toHaveBeenCalledTimes(3);
+    expect(lastSongRequest()).not.toContain("q=");
     expect(screen.getByText("Al Rey")).toBeInTheDocument();
-    expect(screen.queryByText("Santo")).not.toBeInTheDocument();
+    expect(screen.getByText("Santo")).toBeInTheDocument();
 
     fireEvent.change(screen.getByPlaceholderText("Buscar por título, artista o tonalidad..."), { target: { value: "" } });
     await flushTimers();
@@ -90,5 +95,25 @@ describe("Songs", () => {
     expect(fetchApiMock).toHaveBeenCalledTimes(3);
     expect(lastSongRequest()).toContain("limit=400");
     expect(lastSongRequest()).not.toContain("q=");
+  });
+
+  it("restores the query on return and recovers from a failed refresh", async () => {
+    const catalog = render(<Songs />);
+    await flushTimers();
+    fireEvent.change(screen.getByLabelText("Buscar canciones"), { target: { value: "Rey" } });
+    await flushTimers(900);
+    catalog.unmount();
+    fetchApiMock.mockRejectedValueOnce(new Error("Offline"));
+    render(<Songs />);
+    await flushTimers();
+    expect(lastSongRequest()).toContain("q=Rey");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    await flushTimers();
+    expect(screen.getByText("Al Rey")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+    await flushTimers();
+    expect(screen.getByLabelText("Buscar canciones")).toHaveValue("");
+    expect(screen.getByText("Santo")).toBeInTheDocument();
   });
 });

@@ -1,3 +1,4 @@
+import { isSavedSermonKeyFor } from "@/lib/saved-sermons";
 import { setChurchId } from "@/lib/api";
 import { purgeAccountEventCheckIns } from "@/lib/eventCheckInQueue";
 import { clearMediaSnapshots } from "@/lib/media";
@@ -14,7 +15,7 @@ export async function clearDeletedAccountData(accountId: string, clearActiveSess
     const messagePrefix = `tchurch-message-reading-v1/${encodeURIComponent(accountId)}/`;
     for (let index = localStorage.length - 1; index >= 0; index -= 1) {
       const key = localStorage.key(index);
-      if (key?.startsWith(messagePrefix)) localStorage.removeItem(key);
+      if (key && (key.startsWith(messagePrefix) || isSavedSermonKeyFor(key, accountId))) localStorage.removeItem(key);
     }
     if (localStorage.getItem("tchurch_push_token")?.split(":")[2] === accountId) {
       localStorage.removeItem("tchurch_push_token");

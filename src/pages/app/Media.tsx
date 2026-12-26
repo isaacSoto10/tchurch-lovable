@@ -1,3 +1,7 @@
+import { useSavedSermons } from "@/hooks/useSavedSermons";
+import { savedSermonsKey } from "@/lib/saved-sermons";
+import { useAppAuth } from "@/hooks/useAppAuth";
+import { SavedFilter, SavedSermons } from "@/components/SavedSermons";
 import { useSermonSearch } from "@/lib/useSermonSearch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -11,6 +15,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { useApi } from "@/hooks/useApi";
 import {
   flattenServiceMedia,
+  getServiceMediaEntryFromDetail,
   formatMediaDate,
   groupMediaBySeries,
   isMediaEndpointUnavailableError,
@@ -187,9 +192,28 @@ function SeriesView({ series, onBack }: { series: MediaSeriesGroup | null; onBac
 }
 
 export default function Media() {
+  const { userId } = useAppAuth();
+  const { selectedChurch } = useChurch();
+  const storageKey = savedSermonsKey(userId, selectedChurch?.id);
+  return <MediaForUser key={storageKey} storageKey={storageKey} accountId={userId} />;
+}
+
+function MediaForUser({ storageKey, accountId }: { storageKey: string | null; accountId?: string | null }) {
+  const bookmarks = useSavedSermons(storageKey);
   const { fetchApi } = useApi();
   const { selectedChurch } = useChurch();
   const [searchParams, setSearchParams] = useSearchParams();
+  const savedOnly = searchParams.get("saved") === "1" && bookmarks.available;
+  function toggleSaved() {
+    const params = new URLSearchParams(searchParams);
+    if (savedOnly) params.delete("saved");
+    else params.set("saved", "1");
+    setSearchParams(params, { replace: true });
+  }
+  const loadSaved = useCallback(async (id: string, signal: AbortSignal) => {
+    const value = await fetchApi(`/service-media/${encodeURIComponent(id)}`, { signal, cache: "no-store" });
+    return getServiceMediaEntryFromDetail(value);
+  }, [fetchApi]);
   const search = searchParams.get("q") || "";
   const selectedChurchId = selectedChurch?.id ?? null;
   const canManage = roleCanManage(selectedChurch?.role);
@@ -198,7 +222,7 @@ export default function Media() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hasLoadedPageRef = useRef(false);
-  const snapshotKey = mediaSnapshotKey(selectedChurchId);
+  const snapshotKey = mediaSnapshotKey(selectedChurchId, accountId);
 
   const applyResponse = useCallback((nextResponse: ServiceMediaResponse) => {
     setResponse({ ...emptyResponse(), ...nextResponse });
@@ -250,12 +274,12 @@ export default function Media() {
   const seriesGroups = useMemo(() => groupMediaBySeries(response.previous), [response.previous]);
   const searchRequest = useCallback((path: string, signal: AbortSignal) =>
     fetchApi<{ items: ServiceMediaEntry[]; nextOffset: number | null }>(path, { signal, cache: "no-store" }), [fetchApi]);
-  const remote = useSermonSearch(search, selectedChurchId || "", searchRequest);
+  const remote = useSermonSearch(savedOnly ? "" : search, selectedChurchId || "", searchRequest);
   const cachedResults = useMemo(() => searchServiceMedia(response, search), [response, search]);
   const selectedSeriesKey = normalizeSeriesKey(searchParams.get("series"));
   const selectedSeries = seriesGroups.find((series) => series.key === selectedSeriesKey) || null;
   const searchResults = remote.items ?? cachedResults;
-  const hasSearch = search.trim().length > 0;
+  const hasSearch = !savedOnly && search.trim().length > 0;
 
   function selectSeries(series: MediaSeriesGroup | null) {
     const next = new URLSearchParams(searchParams);
@@ -325,7 +349,9 @@ export default function Media() {
             </div>
           </div>
 
-          <label className="relative block">
+          <div className="flex flex-wrap items-center gap-2">
+            <SavedFilter bookmarks={bookmarks} active={savedOnly} onToggle={toggleSaved} />
+            {!savedOnly && <label className="min-w-[min(100%,15rem)] flex-1 relative block">
             <span className="sr-only">Buscar sermones</span>
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5B4FD8]" />
             <Input
@@ -344,7 +370,8 @@ export default function Media() {
                 <X className="h-4 w-4" />
               </button>
             ) : null}
-          </label>
+            </label>}
+          </div>
         </header>
 
         {error ? (
@@ -362,7 +389,10 @@ export default function Media() {
           {remote.state === "error" && <button type="button" className="min-h-11 underline" onClick={remote.retry}>Búsqueda incompleta · Reintentar</button>}
           {remote.state === "ready" && remote.more && <button type="button" className="min-h-11 underline" onClick={remote.loadMore}>Ver más resultados</button>}
         </div>}
-        {hasSearch ? (
+        {savedOnly ? (
+          <SavedSermons bookmarks={bookmarks} entries={allItems} load={loadSaved}
+            renderCard={item => <SermonCard item={item} />} />
+        ) : hasSearch ? (
           <SearchResults query={search} items={searchResults} />
         ) : selectedSeriesKey ? (
           <SeriesView series={selectedSeries} onBack={() => selectSeries(null)} />

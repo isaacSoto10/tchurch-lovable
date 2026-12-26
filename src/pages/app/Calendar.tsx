@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, ListFilter, MapPin, RotateCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock, MapPin, RotateCw, Search } from "lucide-react";
 import { SectionNav } from "@/components/SectionNav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { useResponsiveLayout } from "@/hooks/use-mobile";
+import { Input } from "@/components/ui/input";
+import { useAppAuth } from "@/hooks/useAppAuth";
+import { useChurch } from "@/providers/ChurchProvider";
+import { matchesAgendaSearch } from "@/lib/agendaTools";
 import { useApi } from "@/hooks/useApi";
-import { getChurchId } from "@/lib/api";
-import { toCalendarQueryDate } from "@/lib/calendar";
-import { formatServiceDate, formatServiceTime, getServiceDateKey } from "@/lib/serviceDates";
+import { agendaDay, shiftAgendaMonth, toCalendarQueryDate } from "@/lib/calendar";
+import { formatServiceTime, getServiceDateKey } from "@/lib/serviceDates";
 import { readSessionSnapshot, sessionSnapshotKey, writeSessionSnapshot } from "@/lib/sessionSnapshots";
 import { getEventTypeLabel } from "@/types/events";
 
@@ -40,11 +42,13 @@ interface AgendaItem {
   status: string | null;
 }
 
-type CalendarSnapshot = { items: AgendaItem[] };
-const CALENDAR_SNAPSHOT_PREFIX = "tchurch_ios_calendar_snapshot_v2";
+type Preferences = { day: string; filter: AgendaFilter; view: "month" | "today" | "list"; search: string };
 
-function isCalendarSnapshot(value: unknown): value is CalendarSnapshot {
-  return Boolean(value && typeof value === "object" && Array.isArray((value as CalendarSnapshot).items));
+function isPreferences(value: unknown): value is Preferences {
+  const prefs = value as Partial<Preferences> | null;
+  return !!prefs && typeof prefs.day === "string" && !!agendaDay(prefs.day) &&
+    typeof prefs.search === "string" && ["all", "service", "event"].includes(prefs.filter ?? "") &&
+    ["month", "today", "list"].includes(prefs.view ?? "");
 }
 
 function localDateKey(value: string | Date) {
@@ -61,10 +65,6 @@ function itemHref(item: AgendaItem) {
   return item.kind === "service" ? `/app/services/${item.id}` : `/app/events/${item.id}`;
 }
 
-function formatItemDate(item: AgendaItem, options?: Intl.DateTimeFormatOptions) {
-  if (item.kind === "service") return formatServiceDate(item.date, "es-US", options);
-  return new Date(item.date).toLocaleDateString("es-US", options);
-}
 
 function formatItemTime(item: AgendaItem) {
   if (item.kind === "service") return formatServiceTime(item.date, "es-US");
@@ -116,233 +116,195 @@ function AgendaRow({ item, onOpen }: { item: AgendaItem; onOpen: () => void }) {
 }
 
 export default function Calendar() {
+  const { selectedChurch } = useChurch();
+  const { userId } = useAppAuth();
+  if (!selectedChurch?.id || !userId) return <p role="status">Selecciona una iglesia para ver la agenda.</p>;
+  const scope = JSON.stringify([userId, selectedChurch.id]);
+  return <ChurchAgenda key={scope} scope={scope} churchId={selectedChurch.id} />;
+}
+
+function ChurchAgenda({ scope, churchId }: { scope: string; churchId: string }) {
   const { fetchApi } = useApi();
   const navigate = useNavigate();
-  const responsive = useResponsiveLayout();
-  const [currentMonth, setCurrentMonth] = useState(() => new Date());
-  const [selectedDate, setSelectedDate] = useState(() => new Date());
-  const [items, setItems] = useState<AgendaItem[]>([]);
-  const [filter, setFilter] = useState<AgendaFilter>("all");
-  const [view, setView] = useState<"month" | "today" | "list">("month");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const year = currentMonth.getFullYear();
-  const month = currentMonth.getMonth();
-  const range = useMemo(() => monthRange(currentMonth), [currentMonth]);
-  const days = useMemo(() => monthDays(currentMonth), [currentMonth]);
-  const snapshotKey = sessionSnapshotKey(CALENDAR_SNAPSHOT_PREFIX, `${getChurchId() || "default"}:${year}-${month}`);
-
-  const loadAgenda = useCallback(async (preferSnapshot = true) => {
-    const snapshot = preferSnapshot
-      ? readSessionSnapshot<CalendarSnapshot>(snapshotKey, { validate: isCalendarSnapshot })
-      : null;
-    if (snapshot) {
-      setItems(snapshot.data.items);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
-    setError(null);
-
-    try {
-      const data = await fetchApi<{ events?: CalendarEvent[]; services?: CalendarService[] }>(
-        `/calendar?start=${toCalendarQueryDate(range.start)}&end=${toCalendarQueryDate(range.end)}`,
-      );
-      const nextItems: AgendaItem[] = [
-        ...(data.events || []).map((event): AgendaItem => ({
-          id: event.id,
-          title: event.title,
-          date: event.date,
-          kind: "event",
-          typeLabel: event.type,
-          location: event.location,
-          status: null,
-        })),
-        ...(data.services || []).map((service): AgendaItem => ({
-          id: service.id,
-          title: service.title,
-          date: service.date,
-          kind: "service",
-          typeLabel: service.status,
-          location: null,
-          status: service.status,
-        })),
-      ].sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime());
-      setItems(nextItems);
-      writeSessionSnapshot(snapshotKey, { items: nextItems });
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "No pudimos cargar la agenda.");
-    } finally {
-      setLoading(false);
-    }
-  }, [fetchApi, range.end, range.start, snapshotKey]);
+  const key = sessionSnapshotKey("tchurch_agenda_view_v1", scope);
+  const today = localDateKey(new Date());
+  const [prefs, setPrefs] = useState<Preferences>(() => {
+    const saved = readSessionSnapshot<Preferences>(key, { validate: isPreferences, ttlMs: 86_400_000, nativeOnly: false });
+    return saved?.data ?? { day: today, filter: "all", view: "month", search: "" };
+  });
+  const { filter, view, search } = prefs;
+  const day = view === "today" ? today : prefs.day;
+  const selected = agendaDay(day)!;
+  const year = selected.getFullYear();
+  const month = selected.getMonth();
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ request: string; items: AgendaItem[] | null } | null>(null);
+  const first = useMemo(() => new Date(year, month, 1), [year, month]);
+  const days = useMemo(() => monthDays(first), [first]);
+  const request = [year, month, attempt].join("/");
+  const update = (change: Partial<Preferences>) => setPrefs(prev => ({ ...prev, ...change }));
 
   useEffect(() => {
-    void loadAgenda();
-  }, [loadAgenda]);
+    writeSessionSnapshot(key, prefs, { nativeOnly: false });
+  }, [key, prefs]);
 
-  const filteredItems = useMemo(
-    () => filter === "all" ? items : items.filter((item) => item.kind === filter),
-    [filter, items],
-  );
-  const todayKey = localDateKey(new Date());
-  const agendaItems = filteredItems.filter((item) => {
-    const day = itemDateKey(item);
-    return day && (view === "today" ? day === todayKey : day >= todayKey);
-  });
-  const groupedItems = useMemo(() => {
-    const groups = new Map<string, AgendaItem[]>();
-    for (const item of filteredItems) {
-      const key = itemDateKey(item);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(item);
+  useEffect(() => {
+    setResult(null);
+    const controller = new AbortController();
+    const { start, end } = monthRange(first);
+    // Include boundary instants that translate into the displayed days in local time.
+    start.setDate(start.getDate() - 1);
+    end.setDate(end.getDate() + 1);
+    const path = "/calendar?start=" + toCalendarQueryDate(start) + "&end=" + toCalendarQueryDate(end);
+    fetchApi<{ events: CalendarEvent[]; services: CalendarService[] }>(
+      path, { churchId, signal: controller.signal, cache: "no-store" },
+    ).then(data => {
+      if (controller.signal.aborted) return;
+      const items = [
+        ...data.events.map((event): AgendaItem => ({ ...event, kind: "event", typeLabel: event.type, status: null })),
+        ...data.services.map((service): AgendaItem => ({ ...service, kind: "service", typeLabel: service.status, location: null })),
+      ].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+      setResult({ request, items });
+    }).catch(() => {
+      if (!controller.signal.aborted) setResult({ request, items: null });
+    });
+    return () => controller.abort();
+  }, [fetchApi, first, churchId, request]);
+
+  const loading = result?.request !== request;
+  const error = !loading && !result?.items;
+  const byDay = useMemo(() => {
+    const grouped = new Map<string, AgendaItem[]>();
+    if (loading) return grouped;
+    for (const item of result?.items ?? []) {
+      if (filter !== "all" && filter !== item.kind) continue;
+      if (!matchesAgendaSearch(search, item.title, item.location)) continue;
+      const date = itemDateKey(item);
+      if (!grouped.has(date)) grouped.set(date, []);
+      grouped.get(date)!.push(item);
     }
-    return [...groups.entries()];
-  }, [filteredItems]);
-  const selectedItems = filteredItems.filter((item) => itemDateKey(item) === localDateKey(selectedDate));
+    return grouped;
+  }, [filter, loading, result, search]);
+  const showMonth = view === "month";
+  const visibleDays = view === "list" ? days.filter(d => d.getMonth() === month && byDay.has(localDateKey(d))) : [selected];
+  const count = visibleDays.reduce((sum, d) => sum + (byDay.get(localDateKey(d))?.length || 0), 0);
+  const hasFilters = !!search || filter !== "all";
 
   function changeMonth(offset: number) {
-    if (view === "today") setView("list");
-    const next = new Date(year, month + offset, 1);
-    setCurrentMonth(next);
-    setSelectedDate(next);
+    setPrefs(prev => {
+      const next = shiftAgendaMonth(agendaDay(prev.view === "today" ? today : prev.day)!, offset);
+      if (next.getFullYear() < 1000 || next.getFullYear() > 9999) return prev;
+      return { ...prev, day: localDateKey(next), view: prev.view === "today" ? "month" : prev.view };
+    });
   }
 
   return (
-    <div className="mobile-page mx-auto max-w-6xl space-y-5">
+    <div className="mobile-page mx-auto max-w-6xl space-y-4">
       <SectionNav section="agenda" label="Agenda" />
-
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="mobile-section-title">Agenda</p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight text-foreground">Agenda de la iglesia</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Servicios y eventos organizados por fecha.</p>
-        </div>
-        <div className="flex items-center gap-1 rounded-xl border border-border bg-card p-1">
-          <Button variant="ghost" size="icon" onClick={() => changeMonth(-1)} aria-label="Mes anterior"><ChevronLeft className="h-4 w-4" /></Button>
-          <p className="min-w-40 text-center text-sm font-semibold capitalize text-foreground">
-            {currentMonth.toLocaleDateString("es-US", { month: "long", year: "numeric" })}
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">Agenda de la iglesia</h1>
+        <div className="flex items-center justify-between gap-1 rounded-xl border bg-card">
+          <Button className="h-[44px] w-[44px]" variant="ghost" size="icon" onClick={() => changeMonth(-1)} aria-label="Mes anterior"><ChevronLeft /></Button>
+          <p aria-live="polite" className="min-w-40 text-center text-sm font-semibold first-letter:uppercase">
+            {first.toLocaleDateString("es-US", { month: "long", year: "numeric" })}
           </p>
-          <Button variant="ghost" size="icon" onClick={() => changeMonth(1)} aria-label="Mes siguiente"><ChevronRight className="h-4 w-4" /></Button>
+          <Button className="h-[44px] w-[44px]" variant="ghost" size="icon" onClick={() => changeMonth(1)} aria-label="Mes siguiente"><ChevronRight /></Button>
         </div>
       </header>
 
-      <div className="flex flex-wrap gap-2" aria-label="Vista de agenda">
-        {(["month", "today", "list"] as const).map((mode) => <Button key={mode} aria-pressed={view === mode} variant={view === mode ? "default" : "outline"} onClick={() => {
-          setView(mode);
-          if (mode === "today") { setCurrentMonth(new Date()); setSelectedDate(new Date()); }
-        }}>{mode === "today" ? "Hoy" : mode === "list" ? "Lista" : "Mes"}</Button>)}
+      <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+        <div className="relative">
+          <Search aria-hidden className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
+          <Input type="search" aria-label="Buscar en la agenda del mes" placeholder="Buscar por título o lugar" className="h-[44px] rounded-xl bg-card pl-9"
+            value={search} onChange={e => update({ search: e.target.value, view: "list" })} />
+        </div>
+        <label className="flex items-center justify-between gap-3 rounded-xl border bg-card px-3 text-sm font-medium">
+          Ir a fecha
+          <input aria-label="Ir a fecha" type="date" className="h-[44px] min-w-0 bg-transparent text-base" min="1000-01-01" max="9999-12-31" value={day}
+            onChange={e => { if (agendaDay(e.target.value)) update({ day: e.target.value, view: "month" }); }} />
+        </label>
       </div>
-      <div className="flex items-center gap-2 overflow-x-auto pb-1" aria-label="Filtrar agenda">
-        <ListFilter className="h-4 w-4 shrink-0 text-muted-foreground" />
-        {([
-          ["all", "Todo"],
-          ["service", "Servicios"],
-          ["event", "Eventos"],
-        ] as const).map(([value, label]) => (
-          <Button key={value} size="sm" variant={filter === value ? "default" : "outline"} onClick={() => setFilter(value)}>{label}</Button>
-        ))}
+      <div className="flex flex-wrap justify-between gap-2">
+        <div className="flex gap-1" role="group" aria-label="Vista de agenda">
+          {(["month", "today", "list"] as const).map(mode => (
+            <Button key={mode} className="h-[44px] min-w-[44px] px-3" aria-pressed={view === mode} variant={view === mode ? "default" : "outline"}
+              onClick={() => update({ view: mode, day: mode === "today" ? today : day })}>
+              {mode === "today" ? "Hoy" : mode === "list" ? "Lista" : "Mes"}
+            </Button>
+          ))}
+        </div>
+        <div className="flex gap-1" role="group" aria-label="Filtrar agenda">
+          {([["all", "Todo"], ["service", "Servicios"], ["event", "Eventos"]] as const).map(([value, label]) => (
+            <Button key={value} className="h-[44px] min-w-[44px] px-3" aria-pressed={filter === value} variant={filter === value ? "secondary" : "ghost"}
+              onClick={() => update({ filter: value })}>{label}</Button>
+          ))}
+        </div>
       </div>
-
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">
+      {hasFilters && <div className="flex items-center justify-between gap-2 text-sm">
+        {!loading && !error && <span role="status">{count} {count === 1 ? "resultado" : "resultados"} {view === "list" ? "este mes" : "este día"}</span>}
+        <Button variant="ghost" className="h-[44px] text-primary" onClick={() => update({ filter: "all", search: "" })}>Limpiar filtros</Button>
+      </div>}
+      {loading ? (
+        <div className="space-y-3" role="status" aria-label="Cargando agenda">
+          {[0, 1, 2].map(row => <div key={row} className="h-24 animate-pulse rounded-xl border bg-card" />)}
+        </div>
+      ) : error ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">
           <p className="font-semibold">No pudimos cargar la agenda.</p>
-          <p className="mt-1">{error}</p>
-          <Button size="sm" variant="outline" className="mt-3 border-red-200 bg-white text-red-700" onClick={() => loadAgenda(false)}>
+          <Button variant="outline" className="mt-3 h-[44px]" onClick={() => setAttempt(n => n + 1)}>
             <RotateCw className="h-4 w-4" /> Reintentar
           </Button>
         </div>
-      )}
-
-      {loading && items.length === 0 ? (
-        <div className="space-y-3" role="status" aria-label="Cargando agenda">
-          {[0, 1, 2].map((item) => <div key={item} className="h-24 animate-pulse rounded-xl border border-border bg-card" />)}
-        </div>
-      ) : view !== "month" ? (
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold">{view === "today" ? "Actividades de hoy" : "Próximas actividades"}</h2>
-          {agendaItems.length ? agendaItems.map((item) => (
-            <div key={`${item.kind}-${item.id}`} className="space-y-1">
-              <p className="text-sm font-semibold capitalize">{formatItemDate(item, { weekday: "long", month: "long", day: "numeric" })}</p>
-              <AgendaRow key={`${item.kind}-${item.id}`} item={item} onOpen={() => navigate(itemHref(item))} />
-            </div>
-          )) : <p className="rounded-xl border p-4 text-sm">No hay actividades para este período.</p>}
-        </section>
-      ) : !responsive.isPhone ? (
-        <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_18rem]">
-          <Card className="app-card min-w-0">
-            <CardContent className="p-3">
-              <div className="grid grid-cols-7 gap-1">
-                {["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"].map((name) => (
+      ) : (
+        <div className={showMonth ? "grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_18rem]" : ""}>
+          {showMonth && <Card className="app-card min-w-0 self-start">
+            <CardContent className="p-1 sm:p-3">
+              <div className="grid grid-cols-7 gap-y-1 sm:gap-1">
+                {["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"].map(name => (
                   <div key={name} className="py-2 text-center text-xs font-semibold text-muted-foreground">{name}</div>
                 ))}
-                {days.map((day) => {
-                  const dayItems = filteredItems.filter((item) => itemDateKey(item) === localDateKey(day));
-                  const selected = localDateKey(day) === localDateKey(selectedDate);
-                  const inMonth = day.getMonth() === month;
-                  const today = localDateKey(day) === localDateKey(new Date());
+                {days.map(date => {
+                  const value = localDateKey(date);
+                  const items = byDay.get(value) ?? [];
                   return (
-                    <button
-                      type="button"
-                      key={day.toISOString()}
-                      onClick={() => setSelectedDate(day)}
-                      aria-label={`${day.toLocaleDateString("es-US", { month: "long", day: "numeric" })}, ${dayItems.length} elementos`}
+                    <button type="button" key={value} onClick={() => update({ day: value })}
+                      aria-label={date.toLocaleDateString("es-US", { dateStyle: "full" }) + ", " + items.length + (items.length === 1 ? " actividad" : " actividades")}
+                      aria-pressed={value === day} aria-current={value === today ? "date" : undefined}
                       className={[
-                        "min-h-24 rounded-xl border p-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-28",
-                        selected ? "border-primary bg-secondary" : "border-border bg-card hover:border-primary/30",
-                        inMonth ? "" : "opacity-45",
+                        "min-h-[44px] min-w-0 rounded-lg border text-center text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-24 md:p-1.5 md:text-left",
+                        value === day ? "border-primary bg-secondary text-primary" : "border-transparent hover:bg-muted",
+                        date.getMonth() === month ? "" : "text-muted-foreground",
                       ].join(" ")}
                     >
-                      <span className={`inline-flex h-7 w-7 items-center justify-center rounded-[10px] text-xs font-semibold ${today ? "bg-primary text-white" : "text-foreground"}`}>{day.getDate()}</span>
-                      <span className="mt-2 block space-y-1">
-                        {dayItems.slice(0, 2).map((item) => (
-                          <span key={`${item.kind}-${item.id}`} className="block truncate text-[11px] font-medium text-foreground">
-                            <span className={`mr-1 inline-block h-1.5 w-1.5 rounded-full ${item.kind === "service" ? "bg-primary" : "bg-blue-500"}`} />
-                            {item.title}
-                          </span>
-                        ))}
-                        {dayItems.length > 2 && <span className="block text-[11px] text-muted-foreground">+{dayItems.length - 2} más</span>}
+                      <span className={value === today ? "rounded-md bg-primary px-1.5 py-0.5 text-primary-foreground" : ""}>{date.getDate()}</span>
+                      <span className="mt-1 block h-4 text-[11px] leading-4 text-primary md:hidden">{items.length || ""}</span>
+                      <span className="mt-2 hidden space-y-1 text-[11px] font-medium text-foreground md:block">
+                        {items.slice(0, 2).map(item => <span key={item.kind + item.id} className="block truncate">{item.title}</span>)}
+                        {items.length > 2 && <span className="block text-primary">+{items.length - 2} más</span>}
                       </span>
                     </button>
                   );
                 })}
               </div>
             </CardContent>
-          </Card>
-
-          <aside className="space-y-3 md:sticky md:top-4 md:self-start">
-            <div>
-              <p className="mobile-section-title">Día seleccionado</p>
-              <h2 className="mt-1 text-lg font-semibold capitalize text-foreground">
-                {selectedDate.toLocaleDateString("es-US", { weekday: "long", month: "long", day: "numeric" })}
-              </h2>
-            </div>
-            {selectedItems.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border bg-card p-5 text-center text-sm text-muted-foreground">No hay actividades este día.</div>
-            ) : selectedItems.map((item) => <AgendaRow key={`${item.kind}-${item.id}`} item={item} onOpen={() => navigate(itemHref(item))} />)}
-          </aside>
-        </div>
-      ) : groupedItems.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-card px-5 py-12 text-center">
-          <CalendarDays className="mx-auto h-9 w-9 text-primary" />
-          <p className="mt-3 font-semibold text-foreground">No hay actividades este mes</p>
-          <p className="mt-1 text-sm text-muted-foreground">Prueba otro mes o cambia el filtro.</p>
-        </div>
-      ) : (
-        <div className="space-y-6">
-          {groupedItems.map(([dateKey, dayItems]) => {
-            const first = dayItems[0];
-            return (
-              <section key={dateKey} className="space-y-2">
-                <h2 className="text-sm font-semibold capitalize text-foreground">
-                  {formatItemDate(first, { weekday: "long", month: "long", day: "numeric" })}
+          </Card>}
+          <div className="min-w-0 space-y-4">
+            {visibleDays.map(date => {
+              const value = localDateKey(date);
+              return <section className="space-y-2" key={value}>
+                <h2 className="text-base font-semibold first-letter:uppercase" aria-live={showMonth ? "polite" : undefined}>
+                  {date.toLocaleDateString("es-US", { weekday: "long", month: "long", day: "numeric" })}
                 </h2>
-                <div className="space-y-2">
-                  {dayItems.map((item) => <AgendaRow key={`${item.kind}-${item.id}`} item={item} onOpen={() => navigate(itemHref(item))} />)}
-                </div>
-              </section>
-            );
-          })}
+                {byDay.get(value)?.map(item => (
+                  <AgendaRow key={item.kind + item.id} item={item}
+                    onOpen={() => navigate(itemHref(item), { state: { fromAgenda: true } })} />
+                ))}
+              </section>;
+            })}
+            {!count && <div className="rounded-xl border border-dashed bg-card p-4 text-sm text-muted-foreground">
+              {hasFilters ? "No hay coincidencias con estos filtros." : "No hay actividades para este período."}
+            </div>}
+          </div>
         </div>
       )}
     </div>
