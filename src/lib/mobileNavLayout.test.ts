@@ -28,12 +28,18 @@ vi.mock("@/providers/ChurchProvider", () => ({ useChurch: () => ({ selectedChurc
 vi.mock("@/providers/NotificationsProvider", () => ({ NotificationsProvider: Fragment }));
 vi.mock("@/components/AppSidebar", () => ({ AppSidebar: () => null }));
 vi.mock("@/components/NotificationBell", () => ({ NotificationBell: () => null }));
+const audio = vi.hoisted(() => ({ active: false, offset: vi.fn() }));
+vi.mock("@/features/varones/native", () => ({ LibraryShell: Fragment }));
+vi.mock("@/features/varones/nativeSupport", () => ({ useLibraryDockOffset: audio.offset }));
+vi.mock("@/features/varones/player", () => ({ usePlayer: () => audio }));
 vi.mock("@/components/ChatDock", () => ({ ChatDock: () => "Chat abierto" }));
 
 describe("floating chat and navigation clearance", () => {
-  afterEach(cleanup);
+  afterEach(() => { cleanup(); audio.active = false; audio.offset.mockClear(); vi.restoreAllMocks(); });
   it.each([
     ["/app/weekly", false],
+    ["/app/biblioteca?view=audio", false],
+    ["/app/biblioteca?id=ryle-la-cruz&mode=audio&pista=1", false],
     ["/app/visitors/", false],
     ["/app/training", false],
     ["/app/training?tab=studies&plan=qa", false],
@@ -48,7 +54,27 @@ describe("floating chat and navigation clearance", () => {
     const clearance = screen.getByTestId("mobile-content-scrollport").style.scrollPaddingBottom;
     expect(clearance).toContain("var(--tchurch-mobile-content-clearance");
     expect(clearance.includes("3.75rem")).toBe(chatVisible);
+    expect(clearance).not.toContain("--vp-dock-height");
   });
+
+  it.each(["/app", "/app/services", "/app/biblioteca", "/app/messages"])(
+    "adds player clearance on %s without removing the bar or exposing chat",
+    (route) => {
+      audio.active = true;
+      // jsdom drops custom properties assigned to height and paddingBottom. Capture the actual React write.
+      const reserve = vi.spyOn(CSSStyleDeclaration.prototype, route.endsWith("/messages") ? "paddingBottom" : "height", "set");
+      render(createElement(MemoryRouter, { initialEntries: [route] }, createElement(AppLayout)));
+      expect(screen.queryByText("Chat abierto")).toBeNull();
+      const bar = screen.getByTestId("mobile-bottom-nav");
+      expect(audio.offset.mock.calls.at(-1)?.[0].current).toBe(bar);
+      expect(audio.offset.mock.calls.at(-1)?.[1]).toBe(true);
+      const scroller = screen.getByTestId("mobile-content-scrollport");
+      expect(scroller.style.scrollPaddingBottom).toContain("--vp-dock-height");
+      expect(scroller.style.scrollPaddingBottom).toContain("--tchurch-mobile-content-clearance");
+      expect(reserve).toHaveBeenCalledWith(scroller.style.scrollPaddingBottom);
+      expect(scroller.querySelector("[data-route-content]")?.hasAttribute("data-private-controls")).toBe(route.endsWith("/biblioteca"));
+    },
+  );
 });
 
 function expectOrder(source: string, labels: string[]) {
@@ -100,7 +126,7 @@ describe("mobile nav layout", () => {
     expect(source).toContain('viewport.addEventListener("resize", update)');
     expect(source).toContain("showShortcutBar && !keyboardOpen");
     expect(source).toContain('const isSermonsRoute = location.pathname === "/app/media"');
-    expect(source).toContain('const contentRouteKey = isSermonsRoute || location.pathname === "/app/ministries" ? location.pathname : routeKey');
+    expect(source).toContain('const contentRouteKey = isLibraryRoute || isSermonsRoute || path === "/app/ministries" ? location.pathname : routeKey');
     expect(source).toContain("key={contentRouteKey}");
     expect(source).toContain("<ChatDock keyboardOpen={keyboardOpen} hasBottomNav={showShortcutBar} />");
     expect(source).toContain("!hideChatDock ? <ChatDock keyboardOpen={keyboardOpen} hasBottomNav={showShortcutBar} /> : null");
@@ -184,6 +210,7 @@ describe("mobile nav layout", () => {
       'title: "Personas"',
     ]);
     expect(sidebarSource).not.toContain('title: "Oración"');
+    expect(sidebarSource).toContain('title: "Biblioteca VARONES", url: "/app/biblioteca"');
     expect(sidebarSource).toContain('className="h-11 w-11 shrink-0');
     expect(sidebarSource).toContain('className="min-h-11 group-data-[collapsible=icon]:!size-11"');
   });

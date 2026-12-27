@@ -37,6 +37,7 @@ export const appRouteLoaders = {
   Messages: () => import("@/pages/app/Messages"),
   Prayer: () => import("@/pages/app/Prayer"),
   Training: () => import("@/pages/app/Training"),
+  Library: () => import("@/features/varones/native"),
   Formation: () => import("@/features/formation/native"),
   Calendar: () => import("@/pages/app/Calendar"),
   Users: () => import("@/pages/app/Users"),
@@ -48,6 +49,7 @@ export const appRouteLoaders = {
   NotFound: () => import("@/pages/NotFound"),
 } as const;
 
+const preloadLibraryContent = () => import("@/features/varones/library");
 const preloadedRoutes = new WeakSet<RouteLoader>();
 
 function preload(loaders: RouteLoader[]) {
@@ -201,6 +203,11 @@ export function preloadAppRoute(route: string) {
 
   if (path === "/app/weekly" || path === "/app/visitors") {
     preload([...baseLoaders, appRouteLoaders.Formation]);
+    return;
+  }
+
+  if (path === "/app/biblioteca") {
+    preload([...baseLoaders, appRouteLoaders.Library, preloadLibraryContent]);
     return;
   }
 

@@ -55,6 +55,16 @@ describe("mobile app navigation helpers", () => {
     expect(routeFromNotificationData({ route: "https://example.com/#/app/events/demo" })).toBeNull();
   });
 
+  it("keeps the section, audio and track when resolving a Tchurch library deep link", () => {
+    const query = "?id=ryle-la-cruz&mode=audio&pista=1";
+    const destination = "/app/biblioteca" + query;
+    expect(routeFromAppUrl("tchurchapp://biblioteca" + query)).toBe(destination);
+    expect(routeFromAppUrl("https://www.tchurchapp.com/biblioteca/" + query)).toBe(destination);
+    expect(routeFromAppUrl("#/app/biblioteca" + query)).toBe(destination);
+    expect(routeFromNotificationData({ route: "biblioteca?view=audio" })).toBe("/app/biblioteca?view=audio");
+    expect(routeFromAppUrl("https://example.invalid/biblioteca" + query)).toBeNull();
+  });
+
   it("opens My Assignments from a calendar change notice", () => {
     expect(routeFromNotificationData({ route: "/assignments" })).toBe("/app/my-assignments");
     expect(routeFromNotificationData({ data: { route: "/app/assignments?filter=accepted" } })).toBe("/app/my-assignments?filter=accepted");

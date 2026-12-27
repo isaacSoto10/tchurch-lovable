@@ -37,11 +37,15 @@ vi.mock("@/lib/appRoutePreloaders", async () => {
     "Services", "ServiceDetail", "ServicePresentation", "Announcements", "Devotionals", "Media",
     "MediaDetail", "Giving", "Ministries", "MinistryDetail", "Events", "EventDetail", "EventQr",
     "EventScanner", "Teams", "TeamDetail", "MyAssignments", "Settings", "Messages", "Prayer",
-    "Training", "Calendar", "Users", "Blockouts", "Onboarding", "JoinChurch", "CreateChurchForm",
+    "Training", "Library", "Calendar", "Users", "Blockouts", "Onboarding", "JoinChurch", "CreateChurchForm",
     "Presets", "NotFound",
   ];
   const appRouteLoaders = Object.fromEntries(routeNames.map((name) => [name, emptyLoader])) as Record<string, () => Promise<unknown>>;
-  appRouteLoaders.AppLayout = () => Promise.resolve({ AppLayout: () => null });
+  const { Outlet } = await import("react-router-dom");
+  appRouteLoaders.AppLayout = () => Promise.resolve({ AppLayout: Outlet });
+  appRouteLoaders.Library = () => Promise.resolve({
+    default: () => React.createElement("div", { "data-testid": "library-route" }, "Biblioteca VARONES"),
+  });
   appRouteLoaders.StudioLANStage = () => Promise.resolve({
     default: () => React.createElement("div", { "data-testid": "studio-lan-route" }, "Studio LAN local"),
   });
@@ -111,6 +115,20 @@ describe("Studio LAN application boundary", () => {
     expect(mocks.routePreload).not.toHaveBeenCalled();
     expect(mocks.dataWarmup).not.toHaveBeenCalled();
     expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["#/biblioteca?view=audio", undefined, "#/app/biblioteca?view=audio"],
+    ["#/", "tchurchapp://biblioteca?id=ryle-la-cruz&mode=audio&pista=1", "#/app/biblioteca?id=ryle-la-cruz&mode=audio&pista=1"],
+  ])("opens %s only inside the authenticated cloud shell", async (hash, url, expected) => {
+    window.location.hash = hash;
+    mocks.getLaunchUrl.mockResolvedValue({ url });
+    render(<App />);
+    expect(await screen.findByTestId("library-route")).toBeInTheDocument();
+    expect(window.location.hash).toBe(expected);
+    expect(mocks.clerkMounted).toHaveBeenCalled();
+    expect(mocks.churchMounted).toHaveBeenCalled();
+    expect(mocks.privacyMounted).not.toHaveBeenCalled();
   });
 
   it("opens production control inside the same local-only privacy boundary", async () => {

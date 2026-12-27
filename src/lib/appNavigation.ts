@@ -18,6 +18,7 @@ export const SECONDARY_NAVIGATION: Record<SecondaryNavigationSection, readonly S
     { label: "Anuncios", href: "/app/announcements", prefixes: ["/app/announcements"] },
     { label: "Oración", href: "/app/prayer", prefixes: ["/app/prayer"] },
     { label: "Sermones", href: "/app/media", prefixes: ["/app/media"] },
+    { label: "Biblioteca", href: "/app/biblioteca", prefixes: ["/app/biblioteca"] },
   ],
   people: [
     { label: "Equipos", href: "/app/teams", prefixes: ["/app/teams"] },
@@ -31,7 +32,7 @@ const PRIMARY_PREFIXES: ReadonlyArray<{
 }> = [
   { group: "agenda", prefixes: ["/app/calendar", "/app/events", "/app/my-assignments"] },
   { group: "services", prefixes: ["/app/services"] },
-  { group: "community", prefixes: ["/app/announcements", "/app/prayer", "/app/media"] },
+  { group: "community", prefixes: ["/app/announcements", "/app/prayer", "/app/media", "/app/biblioteca"] },
 ];
 
 function normalizePath(pathname: string) {

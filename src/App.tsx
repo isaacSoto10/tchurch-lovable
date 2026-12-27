@@ -45,6 +45,7 @@ const Settings = lazy(appRouteLoaders.Settings);
 const Messages = lazy(appRouteLoaders.Messages);
 const Prayer = lazy(appRouteLoaders.Prayer);
 const Training = lazy(appRouteLoaders.Training);
+const LibraryPage = lazy(appRouteLoaders.Library);
 const Formation = lazy(appRouteLoaders.Formation);
 const Calendar = lazy(appRouteLoaders.Calendar);
 const Users = lazy(appRouteLoaders.Users);
@@ -149,6 +150,7 @@ function CloudApplication() {
                 <Route path="messages" element={<Messages />} />
                 <Route path="prayer" element={<Prayer />} />
                 <Route path="training" element={<Training />} />
+                <Route path="biblioteca" element={<LibraryPage />} />
                 <Route path="visitors" element={<Formation />} />
                 <Route path="weekly" element={<Formation />} />
                 <Route path="calendar" element={<Calendar />} />
@@ -171,6 +173,10 @@ function CloudApplication() {
 function RoutedApplication() {
   const location = useLocation();
   const pathname = location.pathname.replace(/\/+$/, "") || "/";
+
+  if (pathname === "/biblioteca") {
+    return <Navigate replace to={{ pathname: "/app/biblioteca", search: location.search, hash: location.hash }} />;
+  }
 
   if (pathname === "/app/studio-stage" || pathname === "/app/studio-production") {
     return (

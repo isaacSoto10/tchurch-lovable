@@ -21,6 +21,9 @@ import {
 } from "@/lib/mobileNavLayout";
 import { preloadAppRoute } from "@/lib/appRoutePreloaders";
 import { getPrimaryNavigationGroup, type PrimaryNavigationGroup } from "@/lib/appNavigation";
+import { LibraryShell } from "@/features/varones/native";
+import { useLibraryDockOffset } from "@/features/varones/nativeSupport";
+import { usePlayer } from "@/features/varones/player";
 import { ChatDock } from "@/components/ChatDock";
 
 const mobileNavItems: ReadonlyArray<{
@@ -86,10 +89,16 @@ function AppLayoutInner() {
   const routeKey = `${location.pathname}${location.search}`;
   const isMessagesRoute = location.pathname === "/app/messages";
   const isSermonsRoute = location.pathname === "/app/media" || location.pathname.startsWith("/app/media/");
-  const hideChatDock = isSermonsRoute || FORMATION_ROUTES.has(location.pathname.replace(/\/+$/, ""));
-  const contentRouteKey = isSermonsRoute || location.pathname === "/app/ministries" ? location.pathname : routeKey;
+  const path = location.pathname.replace(/\/+$/, "");
+  const isLibraryRoute = path === "/app/biblioteca";
+  const playerActive = Boolean(usePlayer()?.active);
+  const hideChatDock = isLibraryRoute || playerActive || isSermonsRoute || FORMATION_ROUTES.has(path);
+  const contentRouteKey = isLibraryRoute || isSermonsRoute || path === "/app/ministries" ? location.pathname : routeKey;
   const [keyboardOpen, setKeyboardOpen] = useState(false);
-  const bottomClearance = keyboardOpen ? 0 : isMessagesRoute || hideChatDock ? MOBILE_CONTENT_CLEARANCE : MOBILE_CONTENT_WITH_CHAT_CLEARANCE;
+  const navRef = useRef<HTMLElement>(null);
+  useLibraryDockOffset(navRef, showShortcutBar && !keyboardOpen);
+  const navClearance = isMessagesRoute || hideChatDock ? MOBILE_CONTENT_CLEARANCE : MOBILE_CONTENT_WITH_CHAT_CLEARANCE;
+  const bottomClearance = keyboardOpen ? 0 : playerActive ? `calc(${navClearance} + var(--vp-dock-height, 0px))` : navClearance;
   const [visualHeight, setVisualHeight] = useState<number | null>(null);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
@@ -247,8 +256,10 @@ function AppLayoutInner() {
           ].join(" ")}
           style={{
             paddingTop: useCompactNavigation ? undefined : "max(var(--app-safe-area-top), 1.5rem)",
-            paddingBottom: showShortcutBar ? (isMessagesRoute ? bottomClearance : 0) : undefined,
-            scrollPaddingBottom: showShortcutBar ? bottomClearance : undefined,
+            paddingBottom: showShortcutBar ? (isMessagesRoute ? bottomClearance : 0) :
+              playerActive ? "calc(1rem + var(--vp-dock-height, 0px))" : undefined,
+            scrollPaddingBottom: showShortcutBar ? bottomClearance :
+              playerActive ? "var(--vp-dock-height, 0px)" : undefined,
           }}
         >
           {!useCompactNavigation ? (
@@ -264,7 +275,7 @@ function AppLayoutInner() {
               </div>
             </div>
           ) : null}
-          <div key={contentRouteKey} data-route-content className={isMessagesRoute ? "h-full min-h-0 min-w-0" : "min-w-0 shrink-0"}>
+          <div key={contentRouteKey} data-route-content data-private-controls={isLibraryRoute ? "" : undefined} className={isMessagesRoute ? "h-full min-h-0 min-w-0" : "min-w-0 shrink-0"}>
             <Suspense fallback={<RouteContentFallback />}>
               <Outlet />
             </Suspense>
@@ -276,6 +287,7 @@ function AppLayoutInner() {
       {!hideChatDock ? <ChatDock keyboardOpen={keyboardOpen} hasBottomNav={showShortcutBar} /> : null}
       {showShortcutBar && !keyboardOpen ? (
         <nav
+          ref={navRef}
           data-testid="mobile-bottom-nav"
           className="pointer-events-none fixed inset-x-0 bottom-0 z-30 bg-card"
           aria-label="Navegación principal"
@@ -339,7 +351,9 @@ export function AppLayout() {
   return (
     <SidebarProvider defaultOpen={!responsive.isTabletPortrait}>
       <NotificationsProvider>
-        <AppLayoutInner />
+        <LibraryShell>
+          <AppLayoutInner />
+        </LibraryShell>
       </NotificationsProvider>
     </SidebarProvider>
   );

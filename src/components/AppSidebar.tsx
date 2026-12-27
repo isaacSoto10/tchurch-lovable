@@ -11,6 +11,7 @@ import {
   MessageCircle,
   Heart,
   BookOpen,
+  LibraryBig,
   UserRoundPlus,
   ChartNoAxesColumn,
   CalendarX,
@@ -126,6 +127,7 @@ const navItems: NavItem[] = [
   { title: "Ajustes", url: "/app/settings", icon: Settings },
   { title: "Mensajes", url: "/app/messages", icon: MessageCircle },
   { title: "Capacitación", url: "/app/training", icon: BookOpen },
+  { title: "Biblioteca VARONES", url: "/app/biblioteca", icon: LibraryBig },
   { title: "Seguimiento de visitas", url: "/app/visitors", icon: UserRoundPlus, adminOnly: true },
   { title: "Informe pastoral", url: "/app/weekly", icon: ChartNoAxesColumn, adminOnly: true },
 ];
@@ -187,7 +189,7 @@ export function AppSidebar() {
                   <SidebarMenuButton asChild tooltip={item.title} className="min-h-11 group-data-[collapsible=icon]:!size-11">
                     <NavLink
                       to={item.url}
-                      onClick={isMobile && item.url === "/app/settings" ? () => setOpenMobile(false) : undefined}
+                      onClick={isMobile && (item.url === "/app/settings" || item.url === "/app/biblioteca") ? () => setOpenMobile(false) : undefined}
                       end={item.url === "/app"}
                       className="hover:bg-muted/50"
                       activeClassName="bg-primary text-primary-foreground font-medium hover:bg-primary/90"

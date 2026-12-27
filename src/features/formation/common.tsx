@@ -10,6 +10,8 @@ export type Runtime = {
   request: <T>(path: string, input?: unknown) => Promise<T>;
   go: (href: string, replace?: boolean) => void;
   open?: (url: string) => void;
+  preview?: (url: string) => void;
+  onDisable?: () => void;
   save: (blob: Blob, name: string) => Promise<void>;
   Code: ComponentType<{ url: string }>;
 };
@@ -111,6 +113,9 @@ export function DestinationLink({ rt, link }: { rt: Runtime; link: Destination }
         if (link.kind === "sermon") {
           event.preventDefault();
           rt.go(new URL(link.url).pathname);
+        } else if (rt.preview && link.url.startsWith("https://varonespodcast.com/")) {
+          event.preventDefault();
+          rt.preview(link.url);
         } else if (rt.open) {
           event.preventDefault();
           rt.open(link.url);
@@ -147,7 +152,18 @@ export function QrView({ rt, links, close }: { rt: Runtime; links: Destination[]
       <div className="lf-projection">
         <rt.Code key={link.url} url={link.url} />
         <h3>{link.title}</h3>
-        <a href={link.url} rel="noopener noreferrer" target="_blank">
+        <a
+          href={link.url}
+          rel="noopener noreferrer"
+          target="_blank"
+          onClick={(e) => {
+            if (rt.preview && link.url.startsWith("https://varonespodcast.com/")) {
+              e.preventDefault();
+              close();
+              rt.preview(link.url);
+            }
+          }}
+        >
           {link.url}
         </a>
       </div>

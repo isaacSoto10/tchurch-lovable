@@ -11,6 +11,7 @@ describe("app navigation", () => {
     expect(getPrimaryNavigationGroup("/app/events/evt-1/rsvp")).toBe("agenda");
     expect(getPrimaryNavigationGroup("/app/services/service-1")).toBe("services");
     expect(getPrimaryNavigationGroup("/app/media/sermon-1")).toBe("community");
+    expect(getPrimaryNavigationGroup("/app/biblioteca?view=audio")).toBe("community");
     expect(getPrimaryNavigationGroup("/app/teams/team-1")).toBe("more");
   });
 

@@ -516,15 +516,15 @@ function Library({ rt, data, reload }: { rt: Runtime; data: Shelf; reload: () =>
                 : "This study is not available for your group."}
             </p>
           )}
-          {control && (catalog || admin) && (
+          {(catalog || admin) && (
             <div className="lf-catalog-band">
               <div>
                 <strong className="lf-wordmark">VARONES</strong>
                 <p>
                   {catalog
                     ? es
-                      ? "Prepara una serie de cuatro semanas con lecturas, pasajes y audios."
-                      : "Prepare four weeks of readings, Scripture and audio."
+                      ? "Lee, escucha y compara pasajes dentro de Tchurch."
+                      : "Read, listen and compare Bible passages in Tchurch."
                     : es
                       ? "Activa la biblioteca para que los líderes puedan elegir recursos de varonespodcast.com."
                       : "Let leaders choose resources from varonespodcast.com."}
@@ -532,6 +532,16 @@ function Library({ rt, data, reload }: { rt: Runtime; data: Shelf; reload: () =>
               </div>
               <div className="lf-bar">
                 {catalog && (
+                  <button
+                    type="button"
+                    data-life="biblioteca"
+                    className="lf-btn lf-solid"
+                    onClick={() => rt.go("/biblioteca")}
+                  >
+                    {es ? "Biblioteca VARONES" : "VARONES Library"}
+                  </button>
+                )}
+                {catalog && control && (
                   <button type="button" data-life="ejemplo" className="lf-btn" onClick={() => create(true)}>
                     {es ? "Usar las 4 semanas" : "Use 4-week example"}
                   </button>
@@ -639,8 +649,8 @@ function Library({ rt, data, reload }: { rt: Runtime; data: Shelf; reload: () =>
                     ? "Se ocultarán los estudios de VARONES en esta iglesia. Podrás recuperarlos reactivando la biblioteca."
                     : "VARONES studies will be hidden in this church. Re-enable the library to restore them."
                   : es
-                    ? "Los líderes eligen cada material. Los enlaces abren varonespodcast.com. La iglesia no comparte cuentas, contactos ni progreso con el sitio."
-                    : "Leaders select resources. Links open varonespodcast.com. No accounts, contacts or progress are shared with the site."}
+                    ? "Los miembros podrán explorar Biblioteca VARONES en Tchurch. Los líderes eligen qué compartir con su grupo. Las listas personales y el avance de lectura de la biblioteca se guardan en el dispositivo."
+                    : "Members can explore the VARONES library in Tchurch. Leaders choose what to share. Personal lists and library reading progress are stored on the device."}
               </p>
               <button
                 type="button"
@@ -649,6 +659,7 @@ function Library({ rt, data, reload }: { rt: Runtime; data: Shelf; reload: () =>
                 onClick={() =>
                   task.run(async () => {
                     await rt.request("/formation", { action: "varones", enabled: !data.varones });
+                    if (data.varones) rt.onDisable?.();
                     setConfirm(null);
                     await reload();
                   })

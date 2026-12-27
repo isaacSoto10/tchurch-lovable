@@ -10,6 +10,9 @@ import {
   verifyMobileJoinAuthCode,
 } from "./mobileAuth";
 
+const purgeLibrary = vi.hoisted(() => vi.fn());
+vi.mock("@/features/varones/shelf", () => ({ clearVaronesAccount: purgeLibrary }));
+
 vi.mock("@capacitor/core", () => ({
   Capacitor: { isNativePlatform: () => true },
 }));
@@ -147,6 +150,19 @@ describe("mobile auth join flow", () => {
     keys.forEach((key) => sessionStorage.setItem(key, "fixture"));
     await clearMobileAuthSession();
     keys.forEach((key) => expect(sessionStorage.getItem(key)).toBeNull());
+  });
+
+  it("clears the previous account's library only when switching identity or signing out", async () => {
+    const login = (id: string) => saveMobileAuthSession({
+      token: "local-fixture", expiresAt: "2099-01-01T00:00:00Z", user: { id, email: "qa@example.invalid" },
+    });
+    await login("first");
+    await login("first");
+    expect(purgeLibrary).not.toHaveBeenCalled();
+    await login("second");
+    expect(purgeLibrary).toHaveBeenCalledExactlyOnceWith("first");
+    await clearMobileAuthSession();
+    expect(purgeLibrary).toHaveBeenLastCalledWith("second");
   });
 
   it("treats invalid session expiration as expired", async () => {

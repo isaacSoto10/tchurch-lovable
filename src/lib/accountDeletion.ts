@@ -1,3 +1,4 @@
+import { clearVaronesAccount } from "@/features/varones/shelf";
 import { purgePlanningStorage } from "./offlineService";
 import { isSavedSermonKeyFor } from "@/lib/saved-sermons";
 import { setChurchId } from "@/lib/api";
@@ -36,6 +37,7 @@ export async function clearDeletedAccountData(accountId: string, clearActiveSess
   const cleanup = [
     removeStorage(),
     Promise.resolve().then(() => purgePlanningStorage(accountId)),
+    Promise.resolve().then(() => clearVaronesAccount(accountId)),
     purgeAccountPresentationCache(accountId),
     purgeAccountEventCheckIns(accountId),
     purgeAccountSongLyricsProposals(accountId),

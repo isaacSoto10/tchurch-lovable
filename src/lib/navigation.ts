@@ -59,6 +59,9 @@ export function normalizeAppRoute(value: unknown): string | null {
   }
   const access = new URL(withoutHash, "https://www.tchurchapp.com");
   const path = access.pathname.replace(/\/+$/, "");
+  if (path === "/biblioteca" || path === "/app/biblioteca") {
+    return "/app/biblioteca" + access.search + access.hash;
+  }
   if (path === "/assignments" || path === "/app/assignments") {
     return "/app/my-assignments" + access.search + access.hash;
   }
@@ -85,7 +88,7 @@ function normalizeMaybeRelativeRoute(value: string) {
   const trimmed = value.trim();
   if (!trimmed) return null;
   if (trimmed.startsWith("/") || trimmed.startsWith("#/")) return normalizeAppRoute(trimmed);
-  if (/^(app|assignments|services|training|events?|login|join|join-church|onboarding|create-church|signup|sign-up|sign-in)(\/|\?|$)/.test(trimmed)) {
+  if (/^(app|assignments|services|training|biblioteca|events?|login|join|join-church|onboarding|create-church|signup|sign-up|sign-in)(\/|\?|$)/.test(trimmed)) {
     return normalizeAppRoute(`/${trimmed}`);
   }
   return null;

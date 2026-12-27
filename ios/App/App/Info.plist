@@ -68,6 +68,8 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Tchurch usa la cámara para escanear códigos QR de check-in y emparejar Tchurch Studio en tu red local.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Tchurch usa el micrófono solo cuando decides grabar un mensaje para VARONES.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_tchurch-show._tcp</string>

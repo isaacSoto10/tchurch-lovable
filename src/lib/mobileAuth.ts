@@ -1,3 +1,4 @@
+import { clearVaronesAccount } from "@/features/varones/shelf";
 import { purgePlanningStorage } from "./offlineService";
 import { Capacitor } from "@capacitor/core";
 import { API_BASE } from "@/lib/apiConfig";
@@ -133,7 +134,11 @@ function emitChange() {
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
-function clearMobileViewStorage() {
+function clearMobileViewStorage(previousAccount = activeSession?.user.id) {
+  try {
+    const accountId = previousAccount ?? localStorage.getItem(PRINCIPAL_STORAGE_KEY);
+    if (validPrincipalId(accountId)) clearVaronesAccount(accountId);
+  } catch { /* Storage errors must not block sign-out. */ }
   try { purgePlanningStorage(); } catch { /* Authentication changes must still finish. */ }
   try {
     for (let index = sessionStorage.length - 1; index >= 0; index -= 1) {
@@ -215,6 +220,7 @@ export function initializeMobileAuthSession(): Promise<void> {
     localStorage.removeItem(STORAGE_KEY);
     const { mobileSessionVault } = await import("./mobileSessionVault");
     if (localStorage.getItem(PENDING_CLEAR_STORAGE_KEY)) {
+      clearMobileViewStorage();
       await mobileSessionVault.clear();
       localStorage.removeItem(PENDING_CLEAR_STORAGE_KEY);
       return;
@@ -244,8 +250,9 @@ export function getMobileAuthSession(): MobileAuthSession | null {
   if (!isExpired(activeSession)) return activeSession;
 
   // Studio LAN retains the non-secret principal hint after token expiry.
+  const previousAccount = activeSession?.user.id;
   activeSession = null;
-  clearMobileViewStorage();
+  clearMobileViewStorage(previousAccount);
   const revision = ++sessionRevision;
   void enqueueVaultOperation(async () => {
     if (revision !== sessionRevision) return;
@@ -294,7 +301,9 @@ export function saveMobileAuthSession(session: MobileAuthSession): Promise<void>
 
 export function clearMobileAuthSession(): Promise<boolean> {
   const revision = ++sessionRevision;
+  const previousAccount = activeSession?.user.id;
   activeSession = null;
+  clearMobileViewStorage(previousAccount);
   try {
     localStorage.setItem(PENDING_CLEAR_STORAGE_KEY, "1");
     localStorage.removeItem(STORAGE_KEY);
@@ -302,7 +311,6 @@ export function clearMobileAuthSession(): Promise<boolean> {
   } catch {
     // Still attempt to delete the native entry if WebView storage is unavailable.
   }
-  clearMobileViewStorage();
   emitChange();
   return enqueueVaultOperation(async () => {
     try {

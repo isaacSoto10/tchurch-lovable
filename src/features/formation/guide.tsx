@@ -113,8 +113,8 @@ export function Guide({
       {entry && (
         <p className="lf-muted">
           {es
-            ? "Las lecturas y los audios se abren en varonespodcast.com."
-            : "Readings and audio open on varonespodcast.com."}
+            ? "Los recursos se abren en Biblioteca VARONES. Puedes volver a la guía sin perder tus cambios."
+            : "Resources open in the VARONES Library. Return to your guide without losing edits."}
         </p>
       )}
       {qr && links.length > 0 && <QrView rt={rt} links={links} close={() => setQr(false)} />}

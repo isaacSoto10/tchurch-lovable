@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Preview } from "../varones/preview";
+import { disableLibrary } from "../varones/shelf";
+import { openSource } from "../varones/nativeSupport";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import { Browser } from "@capacitor/browser";
@@ -85,10 +88,14 @@ export default function Formation() {
     [churchId, fetchApi],
   );
   const lang = locale();
+  const [resource, preview] = useState<{ path: string; owner: string } | null>(null);
+  const scope = { accountId: userId || "", churchId: churchId || "" };
   const rt: Runtime = {
     lang,
     request,
     native,
+    preview: (path) => preview({ path, owner: JSON.stringify(scope) }),
+    onDisable: () => disableLibrary(scope),
     save,
     Code,
     query: search,
@@ -101,7 +108,15 @@ export default function Formation() {
   };
   if (!churchId || !userId) return <p role="status">{lang === "es" ? "Cargando…" : "Loading…"}</p>;
   const key = JSON.stringify([userId, churchId, selectedChurch.role, pathname, search]);
-  if (pathname.endsWith("/training")) return <Studies key={key} rt={rt} />;
+  if (pathname.endsWith("/training"))
+    return (
+      <>
+        <Studies key={key} rt={rt} />
+        {resource && resource.owner === JSON.stringify(scope) && (
+          <Preview url={resource.path} close={() => preview(null)} rt={{ ...rt, scope, openSource }} />
+        )}
+      </>
+    );
   if (selectedChurch.role !== "ADMIN")
     return (
       <p role="alert">
@@ -121,6 +136,9 @@ export function TrainingTabs({ studies }: { studies: boolean }) {
         </Link>
         <Link aria-current={studies ? "page" : undefined} to="/app/training?tab=studies">
           {es ? "Estudios semanales" : "Weekly studies"}
+        </Link>
+        <Link className="lf-varones-tab" to="/app/biblioteca">
+          {es ? "Biblioteca VARONES" : "VARONES Library"}
         </Link>
       </nav>
     </div>
