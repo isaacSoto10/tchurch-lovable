@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Browser } from "@capacitor/browser";
+import { useLocation } from "react-router-dom";
+import Formation, { TrainingTabs } from "@/features/formation/native";
 import { Capacitor } from "@capacitor/core";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { BookOpen, CheckCircle, ExternalLink } from "lucide-react";
 import { useApi } from "@/hooks/useApi";
-import { getChurchId } from "@/lib/api";
+import { useAppAuth } from "@/hooks/useAppAuth";
+import { useChurch } from "@/providers/ChurchProvider";
 import { readSessionSnapshot, sessionSnapshotKey, writeSessionSnapshot } from "@/lib/sessionSnapshots";
 
 interface TrainingMaterial {
@@ -65,87 +68,183 @@ async function openTrainingMaterial(event: React.MouseEvent<HTMLAnchorElement>, 
   }
 }
 
+function spanish() {
+  try {
+    return localStorage.getItem("tchurch_language") !== "en";
+  } catch {
+    return true;
+  }
+}
+
 export default function Training() {
+  const { search } = useLocation();
+  const { selectedChurch } = useChurch();
+  const { userId } = useAppAuth();
+  const studies = new URLSearchParams(search).get("tab") === "studies";
+  if (!selectedChurch?.id || !userId) return <p role="status">{spanish() ? "Cargando…" : "Loading…"}</p>;
+  return (
+    <>
+      <TrainingTabs studies={studies} />
+      {studies ? (
+        <Formation />
+      ) : (
+        <TrainingMaterials
+          key={JSON.stringify([selectedChurch.id, userId])}
+          churchId={selectedChurch.id}
+          userId={userId}
+        />
+      )}
+    </>
+  );
+}
+
+function TrainingMaterials({ churchId, userId }: { churchId: string; userId: string }) {
   const { fetchApi } = useApi();
+  const es = spanish();
+  const translateCategory = (id: string, label: string) =>
+    es
+      ? (
+          {
+            volunteer: "Voluntariado",
+            tech: "Tecnología",
+            worship: "Adoración",
+            general: "General",
+          } as Record<string, string>
+        )[id.toLowerCase()] || label
+      : label;
   const [materials, setMaterials] = useState<TrainingMaterial[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [loading, setLoading] = useState(true);
-  const loadedOnceRef = useRef(false);
-  const snapshotKey = sessionSnapshotKey(TRAINING_SNAPSHOT_PREFIX, getChurchId());
-
-  const loadTraining = useCallback(() => {
-    const snapshot = readSessionSnapshot<TrainingSnapshot>(snapshotKey, { validate: isTrainingSnapshot });
-    if (snapshot) {
-      setMaterials(snapshot.data.materials);
-      setCategories(snapshot.data.categories);
-      loadedOnceRef.current = true;
-      setLoading(false);
-    } else if (!loadedOnceRef.current) {
-      setLoading(true);
-    }
-
-    Promise.all([
-      fetchApi<TrainingMaterial[]>("/training/materials"),
-      fetchApi<Category[]>("/training/categories"),
-    ])
-      .then(([materialsData, categoriesData]) => {
-        const nextSnapshot = {
-          materials: Array.isArray(materialsData) ? materialsData : [],
-          categories: Array.isArray(categoriesData) ? categoriesData : [],
-        };
-        setMaterials(nextSnapshot.materials);
-        setCategories(nextSnapshot.categories);
-        loadedOnceRef.current = true;
-        writeSessionSnapshot(snapshotKey, nextSnapshot);
-      })
-      .catch((e) => console.error("Failed to load training:", e))
-      .finally(() => setLoading(false));
-  }, [fetchApi, snapshotKey]);
-
+  const [attempt, retry] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [pending, setPending] = useState("");
+  const writing = useRef(false);
+  const [saveError, setSaveError] = useState("");
+  const [success, setSuccess] = useState(false);
+  const snapshotKey = sessionSnapshotKey(TRAINING_SNAPSHOT_PREFIX, JSON.stringify([churchId, userId]));
   useEffect(() => {
-    loadTraining();
-  }, [loadTraining]);
-
-  const handleMarkComplete = async (id: string) => {
-    try {
-      await fetchApi(`/training/materials/${id}/complete`, { method: "POST" });
-      setMaterials((prev) => {
-        const nextMaterials = prev.map((m) => (m.id === id ? { ...m, completed: true, progress: 100 } : m));
-        writeSessionSnapshot(snapshotKey, { materials: nextMaterials, categories });
-        return nextMaterials;
-      });
-    } catch (e) {
-      console.error("Failed to mark complete:", e);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const snapshot = readSessionSnapshot<TrainingSnapshot>(snapshotKey, {
+      validate: isTrainingSnapshot,
+    })?.data;
+    if (snapshot) {
+      setMaterials(snapshot.materials);
+      setCategories(snapshot.categories);
     }
-  };
+    const options = { churchId, signal, cache: "no-store" as const };
+    Promise.all([
+      fetchApi<TrainingMaterial[]>("/training/materials", options),
+      fetchApi<Category[]>("/training/categories", options),
+    ])
+      .then(([rows, categoryRows]) => {
+        if (signal.aborted) return;
+        if (!Array.isArray(rows) || !Array.isArray(categoryRows)) throw new Error("Training unavailable");
+        setMaterials(rows);
+        setCategories(categoryRows);
+        setSelectedCategory((previous) => (categoryRows.some((c) => c.id === previous) ? previous : "all"));
+        writeSessionSnapshot(snapshotKey, { materials: rows, categories: categoryRows });
+        setFailed(false);
+      })
+      .catch((e) => {
+        if (signal.aborted) return;
+        if ([401, 403].includes(e?.status)) {
+          setMaterials([]);
+          setCategories([]);
+          if (snapshotKey)
+            try {
+              sessionStorage.removeItem(snapshotKey);
+            } catch {
+              /* optional storage */
+            }
+        }
+        setFailed(true);
+      })
+      .finally(() => {
+        if (!signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [fetchApi, churchId, snapshotKey, attempt]);
 
+  async function handleMarkComplete(id: string) {
+    if (writing.current) return;
+    writing.current = true;
+    setPending(id);
+    setSaveError("");
+    setSuccess(false);
+    try {
+      await fetchApi("/training/materials/" + encodeURIComponent(id) + "/complete", {
+        method: "POST",
+        churchId,
+      });
+      const next = materials.map((m) => (m.id === id ? { ...m, completed: true, progress: 100 } : m));
+      setMaterials(next);
+      writeSessionSnapshot(snapshotKey, { materials: next, categories });
+      setSuccess(true);
+    } catch {
+      setSaveError(id);
+    } finally {
+      setPending("");
+      writing.current = false;
+    }
+  }
   const completedCount = materials.filter((m) => m.completed).length;
   const overallProgress = materials.length > 0 ? (completedCount / materials.length) * 100 : 0;
 
-  const filteredMaterials = selectedCategory === "all"
-    ? materials
-    : materials.filter((m) => m.category?.toLowerCase() === selectedCategory);
+  const filteredMaterials =
+    selectedCategory === "all"
+      ? materials
+      : materials.filter((m) => m.category?.toLowerCase() === selectedCategory);
 
   if (loading && materials.length === 0) {
-    return <div className="flex items-center justify-center py-20"><div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full" /></div>;
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full" />
+      </div>
+    );
   }
 
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold">Training</h1>
+        <h1 className="text-2xl font-bold">{es ? "Capacitación" : "Training"}</h1>
       </div>
 
-      <Card className="mb-6">
-        <CardContent className="p-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium">Overall Progress</span>
-            <span className="text-sm text-muted-foreground">{completedCount} / {materials.length}</span>
-          </div>
-          <Progress value={overallProgress} className="h-2" />
-        </CardContent>
-      </Card>
+      {failed && (
+        <div role="alert" className="mb-4 rounded-xl border p-4">
+          <p>{es ? "No se pudieron actualizar los materiales." : "Materials could not be updated."}</p>
+          <Button
+            variant="outline"
+            className="mt-2 min-h-11"
+            onClick={() => {
+              setLoading(true);
+              setFailed(false);
+              retry((n) => n + 1);
+            }}
+          >
+            {es ? "Reintentar" : "Try again"}
+          </Button>
+        </div>
+      )}
+      {success && (
+        <p role="status" className="mb-3 text-sm font-bold text-emerald-700">
+          {es ? "Progreso guardado." : "Progress saved."}
+        </p>
+      )}
+      {!failed && (
+        <Card className="mb-6">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-sm font-medium">{es ? "Progreso general" : "Overall progress"}</span>
+              <span className="text-sm text-muted-foreground">
+                {completedCount} / {materials.length}
+              </span>
+            </div>
+            <Progress value={overallProgress} className="h-2" />
+          </CardContent>
+        </Card>
+      )}
 
       {categories.length > 0 && (
         <div className="flex gap-2 mb-4 flex-wrap">
@@ -154,7 +253,7 @@ export default function Training() {
             variant={selectedCategory === "all" ? "default" : "outline"}
             onClick={() => setSelectedCategory("all")}
           >
-            All
+            {es ? "Todos" : "All"}
           </Button>
           {categories.map((cat) => (
             <Button
@@ -163,22 +262,28 @@ export default function Training() {
               variant={selectedCategory === cat.id ? "default" : "outline"}
               onClick={() => setSelectedCategory(cat.id)}
             >
-              {cat.name} ({cat.count})
+              {translateCategory(cat.id, cat.name)} ({cat.count})
             </Button>
           ))}
         </div>
       )}
 
       <div className="grid gap-3">
-        {filteredMaterials.length === 0 && (
-          <p className="text-sm text-muted-foreground">No training materials{selectedCategory !== "all" ? ` in ${selectedCategory}` : ""}.</p>
+        {!failed && !loading && filteredMaterials.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            {es
+              ? "Todavía no hay materiales en esta sección."
+              : "There are no materials in this section yet."}
+          </p>
         )}
         {filteredMaterials.map((material) => {
           const materialUrl = trainingMaterialUrl(material.url);
           return (
             <Card key={material.id}>
               <CardContent className="flex flex-wrap items-start gap-3 p-4 sm:gap-4">
-                <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${material.completed ? "bg-green-100" : "bg-primary/10"}`}>
+                <div
+                  className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${material.completed ? "bg-green-100" : "bg-primary/10"}`}
+                >
                   {material.completed ? (
                     <CheckCircle className="w-5 h-5 text-green-600" />
                   ) : (
@@ -188,11 +293,15 @@ export default function Training() {
                 <div className="min-w-0 flex-1 basis-[calc(100%-4rem)] sm:basis-0">
                   <h3 className="font-medium">{material.title}</h3>
                   {material.description && (
-                    <p className="text-sm text-muted-foreground mt-0.5 line-clamp-2">{material.description}</p>
+                    <p className="text-sm text-muted-foreground mt-0.5 line-clamp-2">
+                      {material.description}
+                    </p>
                   )}
                   {material.category && (
-                    <span className={`text-xs px-2 py-0.5 rounded mt-1 inline-block ${CATEGORY_COLORS[material.category.toLowerCase()] || "bg-gray-100 text-gray-800"}`}>
-                      {material.category}
+                    <span
+                      className={`text-xs px-2 py-0.5 rounded mt-1 inline-block ${CATEGORY_COLORS[material.category.toLowerCase()] || "bg-gray-100 text-gray-800"}`}
+                    >
+                      {translateCategory(material.category, material.category)}
                     </span>
                   )}
                   {!material.completed && material.progress !== undefined && (
@@ -209,18 +318,34 @@ export default function Training() {
                         onClick={(event) => void openTrainingMaterial(event, materialUrl)}
                       >
                         <ExternalLink className="h-4 w-4" />
-                        Abrir material
+                        {es ? "Abrir material" : "Open material"}
                       </a>
                     </Button>
+                  )}
+                  {saveError === material.id && (
+                    <p role="alert" className="text-sm text-red-700">
+                      {es ? "No se guardó el progreso." : "Progress was not saved."}
+                    </p>
                   )}
                   {!material.completed && (
                     <Button
                       variant="outline"
                       size="sm"
+                      disabled={Boolean(pending) || loading || failed}
                       onClick={() => handleMarkComplete(material.id)}
                       className="min-h-11 shrink-0"
                     >
-                      Mark Complete
+                      {pending === material.id
+                        ? es
+                          ? "Guardando…"
+                          : "Saving…"
+                        : saveError === material.id
+                          ? es
+                            ? "Reintentar"
+                            : "Try again"
+                          : es
+                            ? "Marcar como completado"
+                            : "Mark complete"}
                     </Button>
                   )}
                 </div>

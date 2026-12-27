@@ -11,6 +11,8 @@ import {
   MessageCircle,
   Heart,
   BookOpen,
+  UserRoundPlus,
+  ChartNoAxesColumn,
   CalendarX,
   Shield,
   type LucideIcon,
@@ -124,6 +126,8 @@ const navItems: NavItem[] = [
   { title: "Ajustes", url: "/app/settings", icon: Settings },
   { title: "Mensajes", url: "/app/messages", icon: MessageCircle },
   { title: "Capacitación", url: "/app/training", icon: BookOpen },
+  { title: "Seguimiento de visitas", url: "/app/visitors", icon: UserRoundPlus, adminOnly: true },
+  { title: "Informe pastoral", url: "/app/weekly", icon: ChartNoAxesColumn, adminOnly: true },
 ];
 
 export function AppSidebar() {

@@ -7,15 +7,19 @@ export async function shareEventCalendar(event: CalendarEventInput): Promise<boo
   const content = buildEventCalendar(event);
   if (!content) throw new Error("Revisa la fecha y la hora del evento.");
 
+  return shareCalendarFile(content, "evento.ics", "Guardar evento en el calendario");
+}
+
+export async function shareCalendarFile(content: string, filename: string, dialogTitle: string): Promise<boolean> {
   if (Capacitor.isNativePlatform()) {
     const file = await Filesystem.writeFile({
       directory: Directory.Cache,
-      path: "evento-" + Date.now() + ".ics",
+      path: Date.now() + "-" + filename,
       data: content,
       encoding: Encoding.UTF8,
     });
     try {
-      await Share.share({ files: [file.uri], dialogTitle: "Guardar evento en el calendario" });
+      await Share.share({ files: [file.uri], dialogTitle });
       return true;
     } catch (error) {
       if (error instanceof Error && /cancel/i.test(error.message)) return false;
@@ -25,7 +29,7 @@ export async function shareEventCalendar(event: CalendarEventInput): Promise<boo
 
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([content], { type: "text/calendar;charset=utf-8" }));
-  link.download = "evento.ics";
+  link.download = filename;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   return true;

@@ -1,3 +1,5 @@
+import { endOfShiftDay } from "@/lib/assignmentCalendar";
+import { AssignmentCalendar } from "@/components/AssignmentCalendar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CalendarDays, Check, ChevronRight, Clock, Loader2, RotateCw, X } from "lucide-react";
@@ -37,7 +39,7 @@ function isAssignmentsSnapshot(value: unknown): value is AssignmentsSnapshot {
 }
 
 function assignmentStatus(assignment: Assignment): AssignmentStatus {
-  if (assignment.responseStatus === "accepted" || assignment.responseStatus === "declined") return assignment.responseStatus;
+  if (assignment.responseStatus === "pending" || assignment.responseStatus === "accepted" || assignment.responseStatus === "declined") return assignment.responseStatus;
   return assignment.confirmed ? "accepted" : "pending";
 }
 
@@ -135,6 +137,7 @@ export default function MyAssignments() {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [calendarRevision, setCalendarRevision] = useState(0);
   const [respondingId, setRespondingId] = useState<string | null>(null);
   const snapshotKey = sessionSnapshotKey(ASSIGNMENTS_SNAPSHOT_PREFIX, getChurchId() || "default");
 
@@ -189,10 +192,10 @@ export default function MyAssignments() {
     });
     const now = Date.now();
     return {
-      pending: sorted.filter((assignment) => assignmentStatus(assignment) === "pending" && assignment.service && new Date(assignment.service.date).getTime() >= now),
-      upcoming: sorted.filter((assignment) => assignmentStatus(assignment) === "accepted" && assignment.service && new Date(assignment.service.date).getTime() >= now),
+      pending: sorted.filter((assignment) => assignmentStatus(assignment) === "pending" && assignment.service && endOfShiftDay(assignment.service.date) >= now),
+      upcoming: sorted.filter((assignment) => assignmentStatus(assignment) === "accepted" && assignment.service && endOfShiftDay(assignment.service.date) >= now),
       history: sorted.filter((assignment) => assignment.service && (
-        new Date(assignment.service.date).getTime() < now || assignmentStatus(assignment) === "declined"
+        endOfShiftDay(assignment.service.date) < now || assignmentStatus(assignment) === "declined"
       )).reverse(),
     };
   }, [assignments]);
@@ -210,6 +213,7 @@ export default function MyAssignments() {
         method: "PUT",
         body: JSON.stringify({ action }),
       });
+      setCalendarRevision(value => value + 1);
       toast({ title: action === "accept" ? "Asignación aceptada" : "Asignación declinada" });
     } catch (responseError) {
       setAssignments((current) => current.map((item) => item.id === assignment.id ? previous : item));
@@ -237,6 +241,8 @@ export default function MyAssignments() {
         <h1 className="mt-1 text-3xl font-bold tracking-tight text-foreground">Mis asignaciones</h1>
         <p className="mt-1 text-sm text-muted-foreground">Confirma dónde servirás y revisa tus próximas fechas.</p>
       </header>
+
+      <AssignmentCalendar revision={calendarRevision} />
 
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">
@@ -301,7 +307,7 @@ export default function MyAssignments() {
                   key={assignment.id}
                   assignment={assignment}
                   responding={respondingId === assignment.id}
-                  compact={Boolean(assignment.service && new Date(assignment.service.date).getTime() < Date.now())}
+                  compact={Boolean(assignment.service && endOfShiftDay(assignment.service.date) < Date.now())}
                   onOpen={() => openAssignment(assignment)}
                   onRespond={(action) => respond(assignment, action)}
                 />

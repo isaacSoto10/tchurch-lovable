@@ -55,6 +55,21 @@ describe("mobile app navigation helpers", () => {
     expect(routeFromNotificationData({ route: "https://example.com/#/app/events/demo" })).toBeNull();
   });
 
+  it("opens My Assignments from a calendar change notice", () => {
+    expect(routeFromNotificationData({ route: "/assignments" })).toBe("/app/my-assignments");
+    expect(routeFromNotificationData({ data: { route: "/app/assignments?filter=accepted" } })).toBe("/app/my-assignments?filter=accepted");
+  });
+
+  it("opens the affected service directly from a preparation notice", () => {
+    expect(routeFromNotificationData({ route: "/services/sunday-1" })).toBe("/app/services/sunday-1");
+  });
+
+  it("preserves the selected study and tab when opening a group notification", () => {
+    const id = "544abcbc-e4a2-46b2-b3c7-53cce49a5424";
+    expect(routeFromNotificationData({ route: "/training?tab=studies&plan=" + id }))
+      .toBe("/app/training?tab=studies&plan=" + id);
+  });
+
   it("builds event routes from push notification payloads", () => {
     expect(routeFromNotificationData({ eventId: "event-1" })).toBe("/app/events/event-1");
     expect(routeFromNotificationData({ event_id: "event-1", action: "scanner" })).toBe("/app/events/event-1/scanner");

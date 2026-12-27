@@ -12,6 +12,8 @@ const { fetchApiMock, navigateMock, churchState } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("@/components/ServiceOperations", () => ({ TodayActions: () => null }));
+vi.mock("@/components/OfflineService", () => ({ OfflineServiceLibrary: () => null }));
 vi.mock("react-router-dom", () => ({
   useNavigate: () => navigateMock,
 }));

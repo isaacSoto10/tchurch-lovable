@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import Services from "./Services";
 
 const fetchApi = vi.hoisted(() => vi.fn());
+vi.mock("@/components/OfflineService", () => ({ OfflineServiceLibrary: () => null }));
 vi.mock("@/hooks/useApi", () => ({ useApi: () => ({ fetchApi }) }));
 vi.mock("@/providers/ChurchProvider", () => ({ useChurch: () => ({ selectedChurch: { id: "church", role: "MEMBER" } }) }));
 

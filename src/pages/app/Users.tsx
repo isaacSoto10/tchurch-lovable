@@ -1,3 +1,4 @@
+import { useLocation } from "react-router-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -128,7 +129,10 @@ export default function Users() {
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | "pending">("all");
+  const { search: query } = useLocation();
+  const [filter, setFilter] = useState<"all" | "pending">(() =>
+    new URLSearchParams(query).get("filter") === "pending" ? "pending" : "all"
+  );
   const [showAddMember, setShowAddMember] = useState(false);
   const [addEmail, setAddEmail] = useState("");
   const [addRole, setAddRole] = useState("MEMBER");
@@ -419,7 +423,8 @@ export default function Users() {
             <Button
               size="sm"
               variant={filter === "all" ? "default" : "ghost"}
-              className="h-11 rounded-xl"
+              className="min-h-[44px] rounded-xl"
+              aria-pressed={filter === "all"}
               onClick={() => setFilter("all")}
             >
               <UsersIcon className="h-4 w-4" /> Todos ({members.length})
@@ -428,7 +433,8 @@ export default function Users() {
               <Button
                 size="sm"
                 variant={filter === "pending" ? "default" : "ghost"}
-                className="h-11 rounded-xl"
+                className="min-h-[44px] rounded-xl"
+                aria-pressed={filter === "pending"}
                 onClick={() => setFilter("pending")}
               >
                 <Clock className="h-4 w-4" /> Pendientes ({pendingCount})

@@ -1,3 +1,9 @@
+import { useAppAuth } from "@/hooks/useAppAuth";
+import { PreparationPanel, VolunteerWorkload } from "@/components/ServiceOperations";
+import { ServiceFlowTransfer } from "@/components/ServiceFlowTransfer";
+import { OfflineService, OfflineServiceLibrary } from "@/components/OfflineService";
+import { removeOfflineService } from "@/lib/offlineService";
+import { operationStatus } from "@/lib/serviceFlowTransfer";
 import { useCallback, useMemo, useRef, useState, useEffect, type DragEvent, type PointerEvent, type SyntheticEvent } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -270,13 +276,19 @@ function ServiceDetailSkeleton() {
 export default function ServiceDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const fromAgenda = useLocation().state?.fromAgenda === true;
-  const goBack = () => fromAgenda ? navigate(-1) : navigate("/app/services");
+  const location = useLocation();
+  const fromAgenda = location.state?.fromAgenda === true;
+  const fromToday = location.state?.fromToday === true;
+  const tab = new URLSearchParams(location.search).get("tab");
+  const goBack = () => fromAgenda || fromToday ? navigate(-1) : navigate("/app/services");
+  const { userId } = useAppAuth();
+  const [loadFailed, setLoadFailed] = useState(false);
   const [manualCopy, setManualCopy] = useState(false);
   const { selectedChurch } = useChurch();
   const selectedChurchId = selectedChurch?.id ?? null;
   const { toast } = useToast();
-  const serviceScope = useMemo(() => ({ id, churchId: selectedChurchId }), [id, selectedChurchId]);
+  const role = selectedChurch?.role;
+  const serviceScope = useMemo(() => ({ id, churchId: selectedChurchId, role, userId }), [id, selectedChurchId, role, userId]);
   const activeServiceScope = useRef<typeof serviceScope | null>(serviceScope);
   activeServiceScope.current = serviceScope;
   const isCurrentServiceScope = useCallback(() => activeServiceScope.current === serviceScope, [serviceScope]);
@@ -284,7 +296,8 @@ export default function ServiceDetail() {
   const [service, setService] = useState<Service | null>(null);
   const [loading, setLoading] = useState(true);
   const serviceReadRevision = useRef(0);
-  const [activeTab, setActiveTab] = useState<Tab>("flow");
+  const [activeTab, setActiveTab] = useState<Tab>(tab === "team" ? "team" : "flow");
+  useEffect(() => { setActiveTab(tab === "team" ? "team" : "flow"); }, [serviceScope, tab]);
   const [showAddItem, setShowAddItem] = useState(false);
   const [showAssign, setShowAssign] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -440,22 +453,33 @@ export default function ServiceDetail() {
     try {
       const data = await apiFetch<ServiceResponse>(`/services/${id}?fresh=${Date.now()}`, { cache: "no-store", churchId: selectedChurchId });
       if (!isCurrentServiceScope() || revision !== serviceReadRevision.current) return;
-      if (data.error) { navigate("/app/services"); return; }
+      if (data.error || data.id !== id) { navigate("/app/services"); return; }
+      setLoadFailed(false);
       const sorted = { ...data, items: [...(data.items || [])].sort((a, b) => a.position - b.position) };
       setService(sorted);
       return sorted;
     } catch (e) {
       console.error(e);
       if (isCurrentServiceScope() && revision === serviceReadRevision.current) {
+        if ([401, 403, 404, 410].includes(operationStatus(e))) {
+          setService(null);
+          setLoadFailed(false);
+          if (userId && role) {
+            try { removeOfflineService({ accountId: userId, churchId: selectedChurchId, role }, id); } catch { /* Do not expose the rejected copy. */ }
+          }
+          return;
+        }
+        setLoadFailed(true);
         toast({ title: "No se pudo actualizar el servicio", description: "Revisa tu conexión y vuelve a abrir el servicio para confirmar los cambios.", variant: "destructive" });
       }
     } finally {
       if (isCurrentServiceScope() && revision === serviceReadRevision.current) setLoading(false);
     }
-  }, [id, navigate, selectedChurchId, toast, isCurrentServiceScope]);
+  }, [id, navigate, selectedChurchId, toast, isCurrentServiceScope, role, userId]);
 
   useEffect(() => {
     setService(null);
+    setLoadFailed(false);
     setShowAssign(false);
     setShowAddItem(false);
     setDetailsEditingId(null);
@@ -1342,7 +1366,11 @@ export default function ServiceDetail() {
   if (!service) {
     return (
       <div className="p-4 text-center">
-        <p className="text-muted-foreground">Servicio no encontrado</p>
+        {loadFailed ? <>
+          <p role="alert" className="mb-2">No pudimos actualizar el servicio.</p>
+          <Button variant="outline" className="mb-4 min-h-[44px]" onClick={() => void loadService({ showLoading: true })}>Reintentar</Button>
+        </> : <p className="text-muted-foreground">Servicio no encontrado</p>}
+        {id && (loadFailed || !selectedChurchId) && <OfflineServiceLibrary serviceId={id} />}
         <Button variant="ghost" onClick={goBack} className="mt-2">Volver</Button>
       </div>
     );
@@ -1373,7 +1401,7 @@ export default function ServiceDetail() {
               type="button"
               onClick={goBack}
               className="-ml-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white shadow-sm transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transition-none motion-reduce:active:scale-100"
-              aria-label={fromAgenda ? "Volver a la agenda" : "Volver a servicios"}
+              aria-label={fromAgenda ? "Volver a la agenda" : fromToday ? "Volver al inicio" : "Volver a servicios"}
             >
               <ArrowLeft className="w-5 h-5 text-zinc-600" />
             </button>
@@ -1443,6 +1471,9 @@ export default function ServiceDetail() {
 
       <div className="space-y-4">
 
+        {isPlanner && <PreparationPanel serviceId={service.id} expanded={tab === "review"} revision={service} onTab={setActiveTab} />}
+        {activeTab === "flow" && <OfflineService serviceId={service.id} />}
+
         {/* SERVICE INFO */}
         {service.notes ? (
           <Card className="app-card">
@@ -1456,8 +1487,9 @@ export default function ServiceDetail() {
         {activeTab === "flow" && (
           <div className="space-y-3">
             {isPlanner && (
-              <div className="flex justify-end">
-                <Button size="sm" className="h-10 rounded-2xl" onClick={() => setShowAddItem(true)}>
+              <div className="flex flex-wrap items-start justify-end gap-2">
+                <ServiceFlowTransfer serviceId={service.id} onApplied={loadService} />
+                <Button size="sm" className="min-h-[44px] rounded-2xl" onClick={() => setShowAddItem(true)}>
                   <Plus className="w-4 h-4 mr-1" /> Agregar
                 </Button>
               </div>
@@ -2526,6 +2558,7 @@ export default function ServiceDetail() {
                   </option>
                 ))}
               </select>
+              {assignUserId && <VolunteerWorkload serviceId={service.id} userId={assignUserId} />}
               {selectedUserAssignments.length > 0 && (
                 <div className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
                   Este miembro ya está asignado como {selectedUserAssignments.map((assignment) => assignment.position).join(", ")}.

@@ -36,6 +36,7 @@ const mobileNavItems: ReadonlyArray<{
   { label: "Más", icon: Menu, group: "more" },
 ];
 
+const FORMATION_ROUTES = new Set(["/app/weekly", "/app/visitors", "/app/training"]);
 const SAFE_BOTTOM_VAR = "--tchurch-mobile-safe-bottom";
 const NAV_RESERVED_SPACE_VAR = "--tchurch-mobile-nav-reserved";
 const PAGE_BOTTOM_BUFFER_VAR = "--tchurch-mobile-page-bottom-buffer";
@@ -85,9 +86,10 @@ function AppLayoutInner() {
   const routeKey = `${location.pathname}${location.search}`;
   const isMessagesRoute = location.pathname === "/app/messages";
   const isSermonsRoute = location.pathname === "/app/media" || location.pathname.startsWith("/app/media/");
+  const hideChatDock = isSermonsRoute || FORMATION_ROUTES.has(location.pathname.replace(/\/+$/, ""));
   const contentRouteKey = isSermonsRoute || location.pathname === "/app/ministries" ? location.pathname : routeKey;
   const [keyboardOpen, setKeyboardOpen] = useState(false);
-  const bottomClearance = keyboardOpen ? 0 : isMessagesRoute || isSermonsRoute ? MOBILE_CONTENT_CLEARANCE : MOBILE_CONTENT_WITH_CHAT_CLEARANCE;
+  const bottomClearance = keyboardOpen ? 0 : isMessagesRoute || hideChatDock ? MOBILE_CONTENT_CLEARANCE : MOBILE_CONTENT_WITH_CHAT_CLEARANCE;
   const [visualHeight, setVisualHeight] = useState<number | null>(null);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
@@ -271,7 +273,7 @@ function AppLayoutInner() {
           {showShortcutBar && !isMessagesRoute && <div aria-hidden="true" className="shrink-0" style={{ height: bottomClearance }} />}
         </div>
       </SidebarInset>
-      {!isSermonsRoute ? <ChatDock keyboardOpen={keyboardOpen} hasBottomNav={showShortcutBar} /> : null}
+      {!hideChatDock ? <ChatDock keyboardOpen={keyboardOpen} hasBottomNav={showShortcutBar} /> : null}
       {showShortcutBar && !keyboardOpen ? (
         <nav
           data-testid="mobile-bottom-nav"

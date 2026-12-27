@@ -1,3 +1,4 @@
+import { purgePlanningStorage } from "./offlineService";
 import { isSavedSermonKeyFor } from "@/lib/saved-sermons";
 import { setChurchId } from "@/lib/api";
 import { purgeAccountEventCheckIns } from "@/lib/eventCheckInQueue";
@@ -34,6 +35,7 @@ export async function clearDeletedAccountData(accountId: string, clearActiveSess
 
   const cleanup = [
     removeStorage(),
+    Promise.resolve().then(() => purgePlanningStorage(accountId)),
     purgeAccountPresentationCache(accountId),
     purgeAccountEventCheckIns(accountId),
     purgeAccountSongLyricsProposals(accountId),

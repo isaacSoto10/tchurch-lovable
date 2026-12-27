@@ -1,7 +1,9 @@
+import { TodayActions } from "@/components/ServiceOperations";
+import { OfflineServiceLibrary } from "@/components/OfflineService";
 import { useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { CalendarDays, Music, Users, Megaphone, ListChecks, UsersRound, Calendar, ArrowRight, Plus, Check, X, Loader2, PlayCircle, Radio } from "lucide-react";
+import { CalendarDays, Music, Users, Megaphone, ListChecks, UsersRound, Calendar, ArrowRight, Check, X, Loader2, PlayCircle, Radio } from "lucide-react";
 import { useApi } from "@/hooks/useApi";
 import { useChurch } from "@/providers/ChurchProvider";
 import { useNavigate } from "react-router-dom";
@@ -474,6 +476,7 @@ export default function Dashboard() {
       <div className="flex flex-1 items-center justify-center py-10">
         <Card className="w-full max-w-md border-dashed">
           <CardContent className="flex flex-col items-center gap-4 p-8 text-center">
+            <OfflineServiceLibrary />
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10">
               <Users className="h-7 w-7 text-primary" />
             </div>
@@ -559,16 +562,18 @@ export default function Dashboard() {
 
         <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-3 lg:max-w-2xl">
           <Button className="h-11 rounded-2xl font-bold sm:w-auto" onClick={() => navigate("/app/services")}>
-            <Plus className="h-4 w-4" /> Nuevo servicio
+            <ListChecks className="h-4 w-4" /> Servicios
           </Button>
           <Button className="h-11 rounded-2xl font-bold sm:w-auto" variant="outline" onClick={() => navigate("/app/events")}>
-            <Plus className="h-4 w-4" /> Nuevo evento
+            <CalendarDays className="h-4 w-4" /> Eventos
           </Button>
           <Button className="h-11 rounded-2xl font-bold sm:w-auto" variant="outline" onClick={() => navigate("/app/calendar")}>
             <Calendar className="h-4 w-4" /> Calendario
           </Button>
         </div>
       </div>
+
+      <TodayActions revision={assignments} />
 
       <DashboardLiveShortcut
         item={mediaShortcut}

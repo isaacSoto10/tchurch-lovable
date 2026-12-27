@@ -1,3 +1,4 @@
+import { reconcilePlanningStorage } from "@/lib/offlineService";
 import { createContext, useContext, useEffect, useRef, useState, ReactNode } from "react";
 import { useAppAuth } from "@/hooks/useAppAuth";
 import { fetchUserChurchSelection, getChurchId, setChurchId } from "@/lib/api";
@@ -115,6 +116,7 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
         });
         if (!transitionIsCurrent()) return;
         const userChurches = churchSelection.churches.map(normalizeChurch);
+        reconcilePlanningStorage(principalId, userChurches);
 
         if (userChurches.length === 0) {
           await studioLANPrivacyCoordinator.accessRevoked();
@@ -148,6 +150,9 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
         recordChurchSelection(nextChurch, source);
       } catch (e) {
         if (!transitionIsCurrent()) return;
+        if (e instanceof Error && /Failed to fetch churches: (401|403)/.test(e.message)) {
+          reconcilePlanningStorage(principalId, []);
+        }
         await studioLANPrivacyCoordinator.authorizationUnknown().catch(() => undefined);
         if (!transitionIsCurrent()) return;
         console.error("[ChurchProvider] Error loading churches:", e);
@@ -209,6 +214,7 @@ export function ChurchProvider({ children }: { children: ReactNode }) {
     if (!current()) return "cancelled";
     // /mine honors the existing x-church-id even when another church was just created.
     const memberships = rows.map(normalizeChurch);
+    reconcilePlanningStorage(principalId, memberships);
     const previous = new Set(churches.map(church => church.id));
     const added = memberships.filter(church => church.id && !previous.has(church.id));
     if (!added.length) return "unchanged";

@@ -45,6 +45,7 @@ const Settings = lazy(appRouteLoaders.Settings);
 const Messages = lazy(appRouteLoaders.Messages);
 const Prayer = lazy(appRouteLoaders.Prayer);
 const Training = lazy(appRouteLoaders.Training);
+const Formation = lazy(appRouteLoaders.Formation);
 const Calendar = lazy(appRouteLoaders.Calendar);
 const Users = lazy(appRouteLoaders.Users);
 const Blockouts = lazy(appRouteLoaders.Blockouts);
@@ -148,6 +149,8 @@ function CloudApplication() {
                 <Route path="messages" element={<Messages />} />
                 <Route path="prayer" element={<Prayer />} />
                 <Route path="training" element={<Training />} />
+                <Route path="visitors" element={<Formation />} />
+                <Route path="weekly" element={<Formation />} />
                 <Route path="calendar" element={<Calendar />} />
                 <Route path="users" element={<Users />} />
                 <Route path="blockouts" element={<Blockouts />} />

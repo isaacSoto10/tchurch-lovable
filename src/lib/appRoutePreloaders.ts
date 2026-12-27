@@ -37,6 +37,7 @@ export const appRouteLoaders = {
   Messages: () => import("@/pages/app/Messages"),
   Prayer: () => import("@/pages/app/Prayer"),
   Training: () => import("@/pages/app/Training"),
+  Formation: () => import("@/features/formation/native"),
   Calendar: () => import("@/pages/app/Calendar"),
   Users: () => import("@/pages/app/Users"),
   Blockouts: () => import("@/pages/app/Blockouts"),
@@ -195,6 +196,11 @@ export function preloadAppRoute(route: string) {
 
   if (path === "/app/prayer") {
     preload([...baseLoaders, appRouteLoaders.Prayer]);
+    return;
+  }
+
+  if (path === "/app/weekly" || path === "/app/visitors") {
+    preload([...baseLoaders, appRouteLoaders.Formation]);
     return;
   }
 

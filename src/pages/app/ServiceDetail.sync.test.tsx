@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn(), toast: vi.fn(), church: { id: "church-a", role: "ADMIN" } as { id: string; role: string } | null }));
+vi.mock("@/hooks/useAppAuth", () => ({ useAppAuth: () => ({ userId: null }) }));
 vi.mock("@/lib/api", async (original) => ({ ...await original<typeof import("@/lib/api")>(), apiFetch: mocks.fetch }));
 vi.mock("@/providers/ChurchProvider", () => ({ useChurch: () => ({ selectedChurch: mocks.church }) }));
 vi.mock("@/components/ui/use-toast", () => ({ useToast: () => ({ toast: mocks.toast }) }));
@@ -106,7 +107,7 @@ describe("service detail authoritative refresh", () => {
     let finishWrite!: (value: unknown) => void;
     mocks.fetch.mockImplementation((path: string, options?: RequestInit) => {
       if (options?.method === "POST") return new Promise((resolve) => { finishWrite = resolve; });
-      if (path.startsWith("/services/")) return Promise.resolve(service(path.includes("service-b") ? "Next service" : "Previous service"));
+      if (path.startsWith("/services/")) return Promise.resolve(path.includes("service-b") ? { ...service("Next service"), id: "service-b" } : service("Previous service"));
       return Promise.resolve(path === "/users/me" ? { id: "actor-a" } : []);
     });
     render(<MemoryRouter initialEntries={["/app/services/service-a"]}><ServiceRouteSwitch /><Routes><Route path="/app/services/:id" element={<ServiceDetail />} /></Routes></MemoryRouter>);
@@ -135,6 +136,7 @@ describe("service detail authoritative refresh", () => {
     fireEvent.click(screen.getByRole("button", { name: "Other service" }));
     await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "No se pudo actualizar el servicio" })));
     expect(screen.queryByText("Previous service")).not.toBeInTheDocument();
-    expect(screen.getByText("Servicio no encontrado")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("No pudimos actualizar el servicio.");
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeEnabled();
   });
 });

@@ -56,7 +56,7 @@ export function UserActionLoggingProvider({ children }: { children: ReactNode })
       if (event.button !== 0) return;
 
       const element = getActionElementFromEventTarget(event.target);
-      if (!element) return;
+      if (!element || element.closest("[data-private-controls]")) return;
 
       logUserAction("interaction.click", {
         ...describeElementForAction(element),
@@ -65,7 +65,7 @@ export function UserActionLoggingProvider({ children }: { children: ReactNode })
     }
 
     function handleSubmit(event: SubmitEvent) {
-      if (!(event.target instanceof HTMLFormElement)) return;
+      if (!(event.target instanceof HTMLFormElement) || event.target.closest("[data-private-controls]")) return;
 
       logUserAction("form.submit", describeFormSubmit(event.target), { immediate: true });
     }

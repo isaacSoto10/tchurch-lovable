@@ -229,7 +229,12 @@ function MediaDetailForUser({ storageKey, accountId }: { storageKey: string | nu
             <h1 className="mt-4 break-words text-2xl font-semibold leading-tight tracking-[-0.025em] text-zinc-950 sm:text-3xl">{title}</h1>
             {item.serviceTitle && item.serviceTitle !== title ? <p className="mt-2 text-sm text-zinc-600">{item.serviceTitle}</p> : null}
 
-            <div className="mt-4"><SaveSermon bookmarks={bookmarks} id={item.id} /></div>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <SaveSermon bookmarks={bookmarks} id={item.id} />
+              {!item.id.startsWith("destination:") && <Link data-life="sermon-estudio"
+                className="inline-flex min-h-11 items-center rounded-xl border border-[#d9d4ef] px-4 text-sm font-bold text-[#5141bf]"
+                to={"/app/training?tab=studies&sermon=" + encodeURIComponent(item.id)}>Preparar estudio</Link>}
+            </div>
             <div className="mt-6">
               <DetailFact label="Fecha" value={formatMediaDate(item.date)} icon={CalendarDays} />
               <DetailFact label="Predicador" value={item.speaker || "No asignado"} icon={UserRound} />

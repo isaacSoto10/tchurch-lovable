@@ -1,3 +1,5 @@
+import { VolunteerWorkload } from "@/components/ServiceOperations";
+import { OfflineServiceLibrary } from "@/components/OfflineService";
 import { useEffect, useMemo, useRef, useState, useCallback, type PointerEvent, type SyntheticEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card, CardContent } from "@/components/ui/card";
@@ -1389,6 +1391,8 @@ export default function Services() {
         </p>
       </div>
 
+      <OfflineServiceLibrary />
+
       <div className="service-toolbar grid grid-cols-2 gap-2 lg:grid-cols-[minmax(0,1fr)_180px_180px]">
         <div className="col-span-2 min-w-0 lg:col-span-1">
           <div className="relative">
@@ -1818,6 +1822,8 @@ export default function Services() {
                 </Button>
               ))}
             </div>
+            {selectedMember && selectedServiceId &&
+              <VolunteerWorkload serviceId={selectedServiceId} userId={selectedMember.id} />}
             <div className="space-y-2">
               <Label>Posición</Label>
               <div className="grid grid-cols-2 gap-2">

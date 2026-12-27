@@ -1,3 +1,4 @@
+import { purgePlanningStorage } from "./offlineService";
 import { Capacitor } from "@capacitor/core";
 import { API_BASE } from "@/lib/apiConfig";
 import { actionNow, logApiRequestSummary } from "@/lib/userActionLogger";
@@ -133,6 +134,7 @@ function emitChange() {
 }
 
 function clearMobileViewStorage() {
+  try { purgePlanningStorage(); } catch { /* Authentication changes must still finish. */ }
   try {
     for (let index = sessionStorage.length - 1; index >= 0; index -= 1) {
       const key = sessionStorage.key(index);
@@ -221,8 +223,10 @@ export function initializeMobileAuthSession(): Promise<void> {
     const secure = (await mobileSessionVault.load())?.session;
     const session = parseStoredSession(secure ?? legacy);
     if (revision !== sessionRevision) return;
+    if (session && localStorage.getItem(PRINCIPAL_STORAGE_KEY) !== session.user.id) clearMobileViewStorage();
     if (session) rememberPrincipal(session.user.id);
     if (!session || isExpired(session)) {
+      clearMobileViewStorage();
       if (secure) await mobileSessionVault.clear();
       return;
     }
@@ -241,6 +245,7 @@ export function getMobileAuthSession(): MobileAuthSession | null {
 
   // Studio LAN retains the non-secret principal hint after token expiry.
   activeSession = null;
+  clearMobileViewStorage();
   const revision = ++sessionRevision;
   void enqueueVaultOperation(async () => {
     if (revision !== sessionRevision) return;

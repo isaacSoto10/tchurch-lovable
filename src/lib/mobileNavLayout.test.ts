@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { createElement, Fragment } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AppLayout } from "@/layouts/AppLayout";
 import {
   MOBILE_NAV_BASE_HEIGHT,
   MOBILE_NAV_CONTENT_CLEARANCE_CSS,
@@ -15,6 +19,37 @@ import {
   getMobileNavReservedSpace,
   isMobileKeyboardOpen,
 } from "./mobileNavLayout";
+
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => true, useResponsiveLayout: () => ({ isPhone: true }) }));
+vi.mock("@/hooks/usePushNotifications", () => ({ usePushNotifications: vi.fn() }));
+vi.mock("@/hooks/useEventCheckInQueueSync", () => ({ useEventCheckInQueueSync: vi.fn() }));
+vi.mock("@/hooks/useSongLyricsProposalSync", () => ({ useSongLyricsProposalSync: vi.fn() }));
+vi.mock("@/providers/ChurchProvider", () => ({ useChurch: () => ({ selectedChurch: null }) }));
+vi.mock("@/providers/NotificationsProvider", () => ({ NotificationsProvider: Fragment }));
+vi.mock("@/components/AppSidebar", () => ({ AppSidebar: () => null }));
+vi.mock("@/components/NotificationBell", () => ({ NotificationBell: () => null }));
+vi.mock("@/components/ChatDock", () => ({ ChatDock: () => "Chat abierto" }));
+
+describe("floating chat and navigation clearance", () => {
+  afterEach(cleanup);
+  it.each([
+    ["/app/weekly", false],
+    ["/app/visitors/", false],
+    ["/app/training", false],
+    ["/app/training?tab=studies&plan=qa", false],
+    ["/app/media/sermon", false],
+    ["/app", true],
+    ["/app/services", true],
+    ["/app/ministries", true],
+  ] as const)("keeps the mobile bar accessible on %s", (route, chatVisible) => {
+    render(createElement(MemoryRouter, { initialEntries: [route] }, createElement(AppLayout)));
+    expect(Boolean(screen.queryByText("Chat abierto"))).toBe(chatVisible);
+    expect(screen.getByRole("button", { name: "Abrir menú completo" })).toBeEnabled();
+    const clearance = screen.getByTestId("mobile-content-scrollport").style.scrollPaddingBottom;
+    expect(clearance).toContain("var(--tchurch-mobile-content-clearance");
+    expect(clearance.includes("3.75rem")).toBe(chatVisible);
+  });
+});
 
 function expectOrder(source: string, labels: string[]) {
   const indexes = labels.map((label) => source.indexOf(label));
@@ -57,7 +92,7 @@ describe("mobile nav layout", () => {
     expect(source).toContain("scrollPaddingBottom");
     expect(source).toContain("MOBILE_CONTENT_WITH_CHAT_CLEARANCE");
     expect(source).toContain("keyboardOpen ? 0");
-    expect(source).toContain("isMessagesRoute || isSermonsRoute ? MOBILE_CONTENT_CLEARANCE : MOBILE_CONTENT_WITH_CHAT_CLEARANCE");
+    expect(source).toContain("isMessagesRoute || hideChatDock ? MOBILE_CONTENT_CLEARANCE : MOBILE_CONTENT_WITH_CHAT_CLEARANCE");
     expect(source).toContain("var(--app-safe-area-bottom, var(--tchurch-mobile-safe-bottom, 22px))");
     expect(source).toContain("h-[3.75rem]");
     expect(source).toContain("window.visualViewport");
@@ -68,7 +103,7 @@ describe("mobile nav layout", () => {
     expect(source).toContain('const contentRouteKey = isSermonsRoute || location.pathname === "/app/ministries" ? location.pathname : routeKey');
     expect(source).toContain("key={contentRouteKey}");
     expect(source).toContain("<ChatDock keyboardOpen={keyboardOpen} hasBottomNav={showShortcutBar} />");
-    expect(source).toContain("!isSermonsRoute ? <ChatDock keyboardOpen={keyboardOpen} hasBottomNav={showShortcutBar} /> : null");
+    expect(source).toContain("!hideChatDock ? <ChatDock keyboardOpen={keyboardOpen} hasBottomNav={showShortcutBar} /> : null");
 
     const sidebarCloseIndex = source.indexOf("</SidebarInset>");
     const navIndex = source.indexOf('data-testid="mobile-bottom-nav"');

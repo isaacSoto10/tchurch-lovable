@@ -6,7 +6,7 @@ export interface CalendarEventInput {
   location?: string | null;
 }
 
-function utcStamp(value: string | Date) {
+export function utcStamp(value: string | Date) {
   if (typeof value === "string") {
     const date = /^(\d{4}-\d{2}-\d{2})(?:T|$)/.exec(value);
     if (!date) return null;
@@ -18,13 +18,13 @@ function utcStamp(value: string | Date) {
   return parsed.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
 }
 
-function escapeText(value: string) {
+export function escapeText(value: string) {
   return value.trim().replace(/\\/g, "\\\\").replace(/\r\n?|\n/g, "\\n")
     .replace(/\p{Cc}/gu, " ").replace(/[,;]/g, "\\$&");
 }
 
 // RFC 5545 limits each physical line to 75 octets, including the continuation space.
-function foldLine(line: string) {
+export function foldLine(line: string) {
   const encoder = new TextEncoder();
   let width = 0;
   let text = "";

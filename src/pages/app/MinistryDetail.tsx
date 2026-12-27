@@ -831,7 +831,12 @@ export default function MinistryDetail() {
         {/* RESOURCES TAB */}
         <TabsContent value="resources" className="m-0">
           {canManage || isMember ? (
-            <MinistryResources ministryId={id!} canManage={canManage} />
+            <div className="space-y-4">
+              <Button variant="outline" className="min-h-11" onClick={() => navigate("/app/training?tab=studies&ministry=" + encodeURIComponent(id!))}>
+                Estudios del ministerio
+              </Button>
+              <MinistryResources ministryId={id!} canManage={canManage} />
+            </div>
           ) : (
             <Card>
               <CardContent className="p-8 text-center">

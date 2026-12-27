@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 
-const EXPECTED_MARKETING_VERSION = "4.0.23";
-const EXPECTED_BUILD_NUMBER = "252";
+const EXPECTED_MARKETING_VERSION = "4.0.24";
+const EXPECTED_BUILD_NUMBER = "253";
 const projectPaths = [
   "ios/App/App.xcodeproj/project.pbxproj",
   "ios/App/Tchurch.xcodeproj/project.pbxproj",
